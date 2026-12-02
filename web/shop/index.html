@@ -179,7 +179,16 @@ function toast(msg, type) {
 let products = [];
 let session = jget('shop_session', null);
 if (session && !String(session.token || '').startsWith('TK')) { session = null; localStorage.removeItem('shop_session'); } // token lama (sebelum v2)
-let cart = jget('shop_cart_v2', []);
+function cartKey() { return 'shop_cart_v2_' + (session && session.cid ? session.cid : 'anon'); }
+function loadCartFor() {
+  if (jget(cartKey(), null) === null) {
+    // migrasi satu kali: keranjang lama (sebelum v2.1) jadi keranjang anon
+    const old = jget('shop_cart_v2', null);
+    if (old) { jset('shop_cart_v2_anon', old); localStorage.removeItem('shop_cart_v2'); }
+  }
+  cart = jget(cartKey(), []);
+}
+let cart = [];
 const ui = { q: '', cat: 'Semua', sort: 'name', avail: false };
 let fulfillment = 'pickup';
 let geoPos = null;
@@ -294,7 +303,7 @@ function renderGrid() {
 }
 
 /* ============ KERANJANG ============ */
-const saveCart = () => jset('shop_cart_v2', cart);
+const saveCart = () => jset(cartKey(), cart);
 const cartCount = () => cart.reduce((s, l) => s + l.qty, 0);
 const cartTotal = () => cart.reduce((s, l) => { const p = prod(l.productId); return s + (p ? l.qty * Number(p.prices[l.unit] || 0) : 0); }, 0);
 function addToCart(pid, unit, qty) {
@@ -440,7 +449,15 @@ function renderProduct() {
 
 /* ============ AUTH ============ */
 function saveSession(res) {
-  session = { token: res.token, name: res.name || '', email: res.email || '' }; jset('shop_session', session);
+  session = { token: res.token, name: res.name || '', email: res.email || '', cid: res.customerId || '' }; jset('shop_session', session);
+  // keranjang per-akun: muat keranjang akun, gabungkan keranjang anon yang dibuat sebelum login
+  loadCartFor();
+  const anon = jget('shop_cart_v2_anon', []);
+  if (anon.length) {
+    anon.forEach((l) => { if (!cart.some((x) => x.productId === l.productId && x.unit === l.unit)) cart.push(l); });
+    jset('shop_cart_v2_anon', []);
+  }
+  saveCart(); renderCartBadge();
   if (hasBridge() && AndroidBridge.setOrderCredentials) AndroidBridge.setOrderCredentials(SB_URL, SB_KEY, session.token);
   profile = null; stats = null; ordersData = null; renderHeader(); loadProfileQuiet();
 }
@@ -455,9 +472,12 @@ function renderHeader() {
 }
 function sessionExpired() { if (!session) return; clearSession(); toast('Sesi berakhir, silakan masuk lagi.', 'error'); }
 function clearSession() {
+  // pindahkan isi keranjang akun ke penyimpanan akunnya, lalu kembali ke keranjang anon (kosong/bawaan)
+  jset('shop_cart_v2_' + (session && session.cid ? session.cid : 'anon'), cart);
   session = null; profile = null; stats = null; ordersData = null; localStorage.removeItem('shop_session');
+  loadCartFor();
   if (hasBridge() && AndroidBridge.clearOrderCredentials) AndroidBridge.clearOrderCredentials();
-  renderHeader(); if ($('ov-account').classList.contains('open')) renderAccount();
+  renderCartBadge(); renderHeader(); if ($('ov-account').classList.contains('open')) renderAccount();
 }
 function openAuth(mode) {
   const reg = mode === 'register';
@@ -788,6 +808,7 @@ function checkShopUpdate() {
 /* ============ INIT ============ */
 $('yr').textContent = new Date().getFullYear();
 renderOpen(); setInterval(renderOpen, 60000);
+loadCartFor();
 renderHeader(); renderCartBadge();
 if (session) { if (hasBridge() && AndroidBridge.setOrderCredentials) AndroidBridge.setOrderCredentials(SB_URL, SB_KEY, session.token); loadProfileQuiet(); }
 loadCatalog();
