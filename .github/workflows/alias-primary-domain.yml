@@ -21,7 +21,7 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_PROJECT: tokobarokah
           VERCEL_ORG_ID: team_hJ6VglO8z8uenrwt79xXpM84
-          DOMAIN: tokobarokah.vercel.app
+          DOMAIN: tokobarokahonline.my.id
         run: |
           set -e
           echo "Fetching latest READY production deployment of project $VERCEL_PROJECT..."
@@ -38,9 +38,10 @@ jobs:
             "https://api.vercel.com/v2/deployments/$DEPLOY_URL/aliases" \
             | tee /tmp/alias_resp.json
           sleep 10
-          if curl -s "https://$DOMAIN/landing.html" | grep -q "RJTFDdToXpEwbFUg9"; then
-            echo "OK: $DOMAIN now serves latest content"
+          CODE=$(curl -s -o /dev/null -w "%{http_code}" "https://$DOMAIN/shop")
+          if [ "$CODE" = "200" ]; then
+            echo "OK: https://$DOMAIN/shop -> HTTP $CODE"
           else
-            echo "WARNING: verification grep failed - CDN cache may be stale."
+            echo "WARNING: https://$DOMAIN/shop -> HTTP $CODE (cek DNS/domain di Vercel > Settings > Domains)"
             exit 1
           fi

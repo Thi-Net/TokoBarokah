@@ -1,1 +1,15 @@
+# Vercel / Node
+.vercel/
+node_modules/
+# Supabase CLI lokal
 supabase/.temp/
+supabase/.branches/
+# Secret — jangan pernah di-commit (contoh ada di .env.example)
+.env
+.env.*
+!.env.example
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

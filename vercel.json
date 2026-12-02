@@ -1,12 +1,37 @@
 {
   "version": 2,
   "builds": [
-    { "src": "web/**", "use": "@vercel/static" }
+    {
+      "src": "web/**",
+      "use": "@vercel/static"
+    }
   ],
   "routes": [
-    { "src": "/", "dest": "/web/landing.html" },
-    { "src": "/pos", "dest": "/web/index.html" },
-    { "src": "/shop", "dest": "/web/shop/index.html" },
-    { "src": "/(.*)", "dest": "/web/$1" }
+    {
+      "src": "/(.*)",
+      "headers": {
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Permissions-Policy": "geolocation=(self), camera=(self), microphone=()"
+      },
+      "continue": true
+    },
+    {
+      "src": "/",
+      "dest": "/web/landing.html"
+    },
+    {
+      "src": "/pos",
+      "dest": "/web/index.html"
+    },
+    {
+      "src": "^/shop/?$",
+      "dest": "/web/shop/index.html"
+    },
+    {
+      "src": "/(.*)",
+      "dest": "/web/$1"
+    }
   ]
 }

@@ -1,27 +1,41 @@
-# KelontongPOS — Migrasi ke Supabase
+# Supabase — urutan eksekusi
 
-## Langkah setup (dilakukan user / operator)
-1. Daftar di https://supabase.com → New project (region: Singapore)
-2. Dashboard → SQL Editor → New query → paste seluruh isi `schema.sql` → Run
-3. Ambil dari Project Settings → API:
-   - Project URL: `https://xxxx.supabase.co`
-   - anon public key (bukan service_role)
-4. Kirim URL + anon key ke agent (aman, anon key bukan rahasia)
+Semua file dijalankan di **SQL Editor** dan aman diulang (idempotent), kecuali `schema.sql` (instalasi awal).
 
-## Migrasi data dari Google Sheets
-Script `migrate_data.py` membaca sheet via Web App (get_raw_table-twin di Apps Script)
-dan memasukkan ke Supabase via PostgREST. Jalankan: `python3 migrate_data.py <SUPABASE_URL> <ANON_KEY> <SHEET_EXEC_URL>`
+| # | File | Isi |
+|---|---|---|
+| 1 | `schema.sql` | Tabel inti POS, fungsi stok/penjualan |
+| 2 | `fix_01` … `fix_36` | Riwayat perubahan; jalankan berurutan pada instalasi baru. PIN yang dulu tertanam sudah dinetralkan. |
+| 3 | **`fix_37_security_hardening.sql`** | PIN admin terpusat + lockout, rotasi PIN lemah, kunci tabel internal, soft-delete produk, lock stok, cabut akses fungsi internal |
+| 4 | **`fix_38_shop_wijayapay.sql`** | Sesi aman, profil pelanggan, katalog, order, pembayaran Wijayapay, fungsi admin |
+| — | `phase2_lockdown_pos.sql` | **Jangan dijalankan** sebelum `/pos` memakai Supabase Auth |
 
-## Perubahan app
-- `app-bridge.js` → Bridge.call memakai Supabase RPC (`/rest/v1/rpc/<fn>`)
-  dengan header `apikey` dan `Authorization: Bearer <anon>`.
-- Nama fungsi snake_case (port dari camelCase Apps Script):
-  process_multi_sale, process_purchase, process_stock_opname, process_expense,
-  add_new_product, add_new_unit_to_product, update_selling_price,
-  get_dashboard_summary, get_active_products_list, get_daily_omzet_data,
-  get_filtered_financial_report, get_stock_ledger_data, check_product_exists, get_raw_table.
-- Antrean offline tetap sama; saat flush, panggilan RPC POST ke Supabase.
+Instalasi **yang sudah berjalan**: cukup jalankan `fix_37` lalu `fix_38`.
 
-## Rollback
-Google Sheets + Apps Script tetap utuh dan bisa dipakai kapan pun — cukup kembali
-pakai URL Web App di menu Sinkron & URL (perlu mode bridge "sheets", lihat konfigurasi).
+### Setelah `fix_37`
+Hasil query terakhir menampilkan **PIN admin baru** bila PIN lama lemah (mis. `1234`). Catat segera — hanya tampil sekali.
+Untuk mengganti PIN sendiri:
+```sql
+select admin_change_pin('<PIN lama>', '<PIN baru 8–12 digit>');
+```
+Lalu samakan secret `ADMIN_PIN` untuk Edge Function `product-image`:
+`supabase secrets set ADMIN_PIN=<PIN baru>`.
+
+### Setelah `fix_38`
+- Semua pelanggan harus **login ulang** satu kali (token lama `TOK-…` tidak berlaku — ini disengaja).
+- Pesanan online yang sudah dibuat dengan Mayar tetap tersimpan; pembayaran baru memakai Wijayapay.
+- Catatan di panel admin POS: bila order berisi tanda `⚠ PERLU REFUND` / `⚠ STOK KURANG` / `⚠ PEMBAYARAN KURANG`, tangani manual.
+
+### Edge Function
+| Fungsi | Peran | JWT |
+|---|---|---|
+| `wijayapay-create` | Membuat invoice QRIS untuk order milik pelanggan | tidak (token sesi divalidasi di dalam) |
+| `wijayapay-webhook` | Menerima callback, validasi `X-Signature`, konfirmasi bayar | tidak (wajib, dipanggil Wijayapay) |
+| `product-image` | Upload foto produk ke Cloudinary (PIN admin) | tidak berubah |
+
+Deploy: `supabase functions deploy wijayapay-create wijayapay-webhook` (pengaturan JWT ada di `config.toml`).
+
+### Batasan yang diketahui
+- Membatalkan order yang **sudah dibayar** belum mengembalikan stok otomatis (stok sudah dipotong saat bayar). Kembalikan manual lewat stock opname/pembelian bila perlu.
+- `process_multi_sale` (penjualan kasir kredit/bon) menolak PIN salah dengan `raise exception`, sehingga percobaan gagal di jalur itu tidak masuk hitungan lockout (jalur lain tetap terhitung).
+- Ketergantungan `/pos` pada kunci publik: lihat `phase2_lockdown_pos.sql`.

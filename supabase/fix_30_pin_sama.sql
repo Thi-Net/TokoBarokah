@@ -6,8 +6,8 @@
 -- ============================================================
 
 -- 1) PIN tersimpan = 1234
-insert into app_settings (key, value) values ('admin_pin', '1234')
-on conflict (key) do update set value = excluded.value;
+-- (dinetralkan) PIN tidak lagi ditetapkan dari file SQL. Ganti PIN lewat:
+--   select admin_change_pin('<PIN lama>', '<PIN baru 8-12 digit>');  (lihat fix_37)
 
 -- 2) shop_admin_orders & shop_admin_set_status: baca dari app_settings
 create or replace function shop_admin_orders(p_admin_pin text)

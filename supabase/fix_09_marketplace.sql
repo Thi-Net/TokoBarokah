@@ -369,7 +369,7 @@ as $$
 declare
   v_orders json; v_items json; v_custs json;
 begin
-  if coalesce(p_admin_pin,'') <> '1234' then
+  if coalesce(p_admin_pin,'') <> (select value from app_settings where key = 'admin_pin') then
     return json_build_object('ok', false, 'message', 'PIN admin salah.');
   end if;
   select coalesce(json_agg(o order by o.created_at desc), '[]'::json) into v_orders from orders o;
@@ -386,7 +386,7 @@ security definer
 set search_path = public
 as $$
 begin
-  if coalesce(p_admin_pin,'') <> '1234' then
+  if coalesce(p_admin_pin,'') <> (select value from app_settings where key = 'admin_pin') then
     return json_build_object('ok', false, 'message', 'PIN admin salah.');
   end if;
   if p_status not in ('pending','paid','processing','ready','completed','cancelled') then

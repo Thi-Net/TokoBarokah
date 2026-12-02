@@ -1,0 +1,9 @@
+project_id = "tokobarokah"
+
+# Dipanggil dari browser pelanggan (token sesi divalidasi di dalam fungsi)
+[functions.wijayapay-create]
+verify_jwt = false
+
+# Dipanggil server Wijayapay (tanpa JWT Supabase; divalidasi lewat X-Signature)
+[functions.wijayapay-webhook]
+verify_jwt = false

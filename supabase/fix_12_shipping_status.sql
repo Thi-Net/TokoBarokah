@@ -12,7 +12,7 @@ as $$
 declare
   v_ord record;
 begin
-  if coalesce(p_admin_pin,'') <> '1234' then
+  if coalesce(p_admin_pin,'') <> (select value from app_settings where key = 'admin_pin') then
     return json_build_object('ok', false, 'message', 'PIN admin salah.');
   end if;
   if p_status not in ('pending','paid','processing','ready','shipping','completed','cancelled') then

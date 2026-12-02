@@ -34,7 +34,7 @@ begin
     create table if not exists app_settings (key text primary key, value text not null);
   end if;
   if not exists (select 1 from app_settings where key='admin_pin') then
-    insert into app_settings(key, value) values ('admin_pin', '251104')
+    insert into app_settings(key, value) values ('admin_pin', 'CHANGE_ME_BEFORE_USE')
     on conflict (key) do nothing;
   end if;
   if p_pin is distinct from (select value from app_settings where key='admin_pin') then
