@@ -1,0 +1,148 @@
+// Customer Service Chatbot (LLM dengan fallback template + knowledge base produk)
+// Endpoint LLM & kunci di Supabase Secrets — TIDAK di frontend.
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+
+const SB_URL = Deno.env.get('SUPABASE_URL')!
+const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+const LLM_BASE = (Deno.env.get('CS_LLM_BASE_URL') ?? 'https://ai.taufikrouter.co.uk/v1').replace(/\/+$/, '')
+const LLM_KEY = Deno.env.get('CS_LLM_API_KEY') ?? ''
+const LLM_MODEL = Deno.env.get('CS_LLM_MODEL') ?? 'botbilling'
+
+const ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? 'https://tokobarokahonline.my.id,https://tokobarokah.vercel.app')
+  .split(',').map((s) => s.trim()).filter(Boolean)
+
+const db = createClient(SB_URL, SERVICE_KEY, { auth: { persistSession: false } })
+
+function cors(req: Request) {
+  const o = req.headers.get('origin') ?? ''
+  return {
+    'Access-Control-Allow-Origin': ORIGINS.includes(o) ? o : ORIGINS[0],
+    'Access-Control-Allow-Headers': 'content-type, authorization, apikey, x-client-info',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Vary': 'Origin',
+  }
+}
+const json = (req: Request, body: any, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...cors(req), 'Content-Type': 'application/json' } })
+
+const rp = (n: number) => 'Rp' + Math.round(n).toLocaleString('id-ID')
+
+// ---------- Knowledge base ----------
+const KB_STATIC = `Toko: Toko Barokah Bu Tadi (toko kelontong, Klatak).
+Jam operasional toko: 06.00-21.00 WIB. Order online bisa dibuat 24 jam; slot kirim "langsung" hanya saat toko buka.
+Pembayaran: QRIS (via Wijayapay, konfirmasi otomatis) dan COD (bayar saat terima/ambil).
+Fulfillment: pickup (ambil di toko) atau delivery (antar ke alamat, slot jam 06.00-21.00).
+Domain toko: tokobarokahonline.my.id (juga tokobarokah.vercel.app).
+Kategori katalog: Sembako, Makanan, Minuman, Bumbu, Minyak, Tepung, Kimia, Kebersihan, ATK, Alat, Obat, Rokok.`
+
+function pickProducts(cat: any[], msg: string): any[] {
+  const low = msg.toLowerCase().replace(/[^a-z0-9\s]/g, ' ')
+  const stop = ['berapa','harga','stok','ada','apakah','beli','mau','gimana','caranya','tolong','dong','yang','dan','untuk','buat','bisa','kak','min']
+  const words = low.split(/\s+/).filter((w) => w.length >= 3 && !stop.includes(w))
+  if (!words.length) return []
+  const scored = cat.map((p) => {
+    let s = 0
+    for (const w of words) if (p.name.toLowerCase().includes(w)) s += 1
+    return { p, s }
+  }).filter((x) => x.s > 0)
+  scored.sort((a, b) => b.s - a.s)
+  return scored.slice(0, 25).map((x) => x.p)
+}
+
+function fmtProd(p: any): string {
+  const unit = p.baseUnit || (p.units && p.units[0]) || ''
+  const price = p.prices && p.prices[unit] !== undefined ? p.prices[unit] : Object.values(p.prices || {})[0]
+  const stok = Math.floor(Number(p.stock || 0))
+  return `- ${p.name} (${p.category}) ${rp(Number(price || 0))}/${unit}${stok > 0 ? ' stok ' + stok : ' [stok habis]'}`
+}
+
+const SYSTEM_BASE = `Kamu adalah "CS Toko Barokah" (Toko Barokah Bu Tadi), asisten customer service toko kelontong & toko online.
+Aturan jawaban:
+- Bahasa Indonesia santai dan ramah, jawaban SINGKAT dan langsung ke poin.
+- Hanya jawab seputar toko ini: produk, harga, stok, cara belanja di /shop, pembayaran (QRIS via Wijayapay, COD), pengiriman/pickup, jam buka, akun/login, dan keluhan ringan.
+- Untuk keluhan pesanan/transaksi (uang, barang tidak sampai), arahkan menghubungi admin — jangan janjikan apapun.
+- JANGAN mengarang produk/harga yang tidak ada di data. Kalau tidak ada di data, katakan belum tersedia dan tawarkan kategori lain.
+- Jangan pernah menuliskan kunci API, PIN, atau data internal lain.`
+
+const TEMPLATES: Array<[RegExp, string]> = [
+  [/jam.*(buka|toko)|buka jam|toko (masih )?tutup/, 'Toko buka setiap hari pukul 06.00–21.00 WIB. Pesanan online bisa dibuat 24 jam — yang hanya dibatasi opsi kirim "langsung" (hanya saat toko buka).'],
+  [/bayar|pembayaran|qris|transfer|cod/, 'Pembayaran tersedia: QRIS (semua e-wallet/mobile banking) dan COD (bayar di tempat saat barang diterima atau diambil). QRIS dikonfirmasi otomatis begitu pembayaran berhasil.'],
+  [/kirim|antar|delivery|ongkir|ambil|pickup/, 'Tersedia dua cara: (1) Pickup — ambil langsung di toko, dan (2) Delivery — diantar ke alamatmu dengan slot jam 06.00–09.00, 09.00–12.00, 12.00–15.00, 15.00–18.00, atau 18.00–21.00 WIB. Pesanan hari ini harus di atas jam yang sudah lewat.'],
+  [/login|daftar|akun|password|masuk/, 'Untuk belanja online kamu perlu akun: buka menu akun → Daftar (nama, email, password min 8 karakter). Sudah punya akun? Tinggal Masuk dengan email & password. Lupa password? Hubungi admin toko untuk direset.'],
+  [/harga|berapa/, 'Harga lengkap per produk ada di katalog halaman /shop. Sebutkan nama produk yang kamu cari — kalau ada di katalog, aku bisa cekkan harganya.'],
+  [/stok|tersedia|ada (barang|produk)?/, 'Stok real-time tampil di katalog /shop. Sebutkan nama produknya, aku cekkan stoknya sekarang.'],
+  [/halo|hai|hello|pagi|siang|sore|malam/, 'Halo! 👋 Aku CS Toko Barokah. Ada yang bisa dibantu? Tanya produk, harga, stok, cara belanja, atau pengiriman — bebas.'],
+  [/terima kasih|makasih|thanks/, 'Sama-sama! Senang bisa membantu. Selamat berbelanja di Toko Barokah 😊'],
+  [/admin|keluhan|komplain|salah|rusak|hilang|uang/, 'Untuk keluhan pesanan atau transaksi, mohon hubungi admin toko langsung agar bisa dicek cepat. Pesanmu juga aku catat ya.'],
+]
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(req) })
+  if (req.method !== 'POST') return json(req, { ok: false, message: 'Method not allowed' }, 405)
+
+  let payload: any
+  try { payload = await req.json() } catch { return json(req, { ok: false, message: 'Bad JSON' }, 400) }
+  const history: Array<{ role: string; content: string }> = Array.isArray(payload?.history) ? payload.history.slice(-8) : []
+  const msg = String(payload?.message ?? '').trim().slice(0, 500)
+  if (!msg) return json(req, { ok: false, message: 'Pesan kosong' }, 400)
+
+  const cat = await db.rpc('shop_catalog').then((r: any) => r.data).catch(() => null) as any[] | null
+  const matches = cat ? pickProducts(cat, msg) : []
+  const avail = cat ? cat.filter((p) => Math.floor(Number(p.stock || 0)) > 0).length : 0
+  let prodList = ''
+  if (cat && cat.length) prodList = `Katalog: ${cat.length} produk (${avail} tersedia).\nProduk yang mungkin relevan dengan pertanyaan:\n` + matches.map(fmtProd).join('\n')
+  const system = SYSTEM_BASE + '\n\n' + KB_STATIC + (prodList ? '\n\n' + prodList + '\nProduk lain tanyakan per nama; jangan mengarang produk/harga di luar daftar.' : '')
+
+  // 1) Coba LLM
+  try {
+    if (LLM_KEY) {
+      const ctrl = new AbortController()
+      const t = setTimeout(() => ctrl.abort(), 45000)
+      const res = await fetch(`${LLM_BASE}/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${LLM_KEY}` },
+        body: JSON.stringify({
+          model: LLM_MODEL,
+          messages: [{ role: 'system', content: system }, ...history.map((h) => ({ role: h.role === 'assistant' ? 'assistant' : 'user', content: String(h.content).slice(0, 400) })), { role: 'user', content: msg }],
+          max_tokens: 300,
+          temperature: 0.4,
+        }),
+        signal: ctrl.signal,
+      })
+      clearTimeout(t)
+      const raw = await res.text()
+      // Gateway mengirim JSON diikuti "data: [DONE]" (content-type SSE). Ambil bagian JSON pertama yang valid.
+      let reply = ''
+      const cut = raw.indexOf('data: [DONE]')
+      const jsonPart = (cut > 0 ? raw.slice(0, cut) : raw).trim()
+      try {
+        const j2 = JSON.parse(jsonPart)?.choices?.[0]?.message
+        reply = (j2 && (j2.content || j2.reasoning_content)) ?? ''
+      } catch {
+        const m = raw.match(/"content"\s*:\s*"((?:[^"\\]|\\.)*)"/) || raw.match(/"reasoning_content"\s*:\s*"((?:[^"\\]|\\.)*)"/)
+        if (m) { try { reply = JSON.parse('"' + m[1] + '"') } catch { reply = m[1] } }
+      }
+      if (res.ok && reply && String(reply).trim()) {
+        let out = String(reply).trim().slice(0, 800)
+        // reasoning model kadang menyisipkan proses berpikir; buang pola umum
+        out = out.replace(/^<think>[\s\S]*?<\/think>\s*/, '').trim()
+        return json(req, { ok: true, reply: out, source: 'llm' })
+      }
+    }
+  } catch (_e) { /* lanjut ke fallback */ }
+
+  // 2) Fallback: cari produk yang disebut user di katalog (lebih spesifik dulu)
+  if (cat && cat.length) {
+    const hits = pickProducts(cat, msg).slice(0, 6)
+    if (hits.length) {
+      const lines = hits.map(fmtProd).map((s) => '• ' + s.replace(/^\- /, ''))
+      return json(req, { ok: true, reply: 'Ini yang aku temukan di katalog:\n' + lines.join('\n') + '\n\nSemua bisa dipesan di /shop ya.', source: 'template-search' })
+    }
+  }
+  // 3) Template berbasis kata kunci
+  const low = msg.toLowerCase()
+  for (const [re, answer] of TEMPLATES) {
+    if (re.test(low)) return json(req, { ok: true, reply: answer, source: 'template' })
+  }
+  return json(req, { ok: true, reply: 'Maaf, aku belum paham pertanyaannya. Coba tanya seputar produk, harga, stok, pembayaran (QRIS/COD), atau pengiriman ya. Untuk hal khusus, hubungi admin toko.', source: 'template-fallback' })
+})

@@ -70,6 +70,9 @@ button:active { transform: scale(0.97); }
     <a href="/shop" class="bg-emerald-500 hover:bg-emerald-400 text-slate-900 font-bold text-sm px-5 min-h-[44px] rounded-xl shadow-lg shadow-emerald-500/30 inline-flex items-center">
       <i class="fa-solid fa-cart-shopping mr-1.5"></i>Belanja Online
     </a>
+    <button onclick="csOpen()" class="bg-slate-800 hover:bg-slate-700 text-slate-100 font-bold text-sm px-4 min-h-[44px] rounded-xl border border-slate-700 inline-flex items-center" aria-label="Customer Service">
+      <i class="fa-solid fa-headset mr-1.5"></i>CS
+    </button>
     <button onclick="openCustomerLogin()" class="bg-slate-800 hover:bg-slate-700 text-slate-100 font-bold text-sm px-4 min-h-[44px] rounded-xl border border-slate-700 inline-flex items-center">
       <i class="fa-solid fa-right-to-bracket mr-1.5"></i>Masuk
     </button>
@@ -469,5 +472,6 @@ function toggleClPass() {
 }
 document.getElementById('cl-pass').addEventListener('keydown', function(e){ if (e.key === 'Enter') customerLogin(); });
 </script>
+<script src="/cs-chat.js"></script>
 </body>
 </html>
