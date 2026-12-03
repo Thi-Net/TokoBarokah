@@ -30,7 +30,7 @@ const rp = (n: number) => 'Rp' + Math.round(n).toLocaleString('id-ID')
 // ---------- Knowledge base ----------
 const KB_STATIC = `Toko: Toko Barokah Bu Tadi (toko kelontong, Klatak).
 Jam operasional toko: 06.00-21.00 WIB. Order online bisa dibuat 24 jam; slot kirim "langsung" hanya saat toko buka.
-Pembayaran: QRIS (via Wijayapay, konfirmasi otomatis) dan COD (bayar saat terima/ambil).
+Pembayaran: QRIS (konfirmasi otomatis) dan COD (bayar saat terima/ambil).
 Fulfillment: pickup (ambil di toko) atau delivery (antar ke alamat, slot jam 06.00-21.00).
 Domain toko: tokobarokahonline.my.id (juga tokobarokah.vercel.app).
 Kategori katalog: Sembako, Makanan, Minuman, Bumbu, Minyak, Tepung, Kimia, Kebersihan, ATK, Alat, Obat, Rokok.`
@@ -59,7 +59,9 @@ function fmtProd(p: any): string {
 const SYSTEM_BASE = `Kamu adalah "CS Toko Barokah" (Toko Barokah Bu Tadi), asisten customer service toko kelontong & toko online.
 Aturan jawaban:
 - Bahasa Indonesia santai dan ramah, jawaban SINGKAT dan langsung ke poin.
-- Hanya jawab seputar toko ini: produk, harga, stok, cara belanja di /shop, pembayaran (QRIS via Wijayapay, COD), pengiriman/pickup, jam buka, akun/login, dan keluhan ringan.
+- Hanya jawab seputar toko ini: produk, harga, stok, cara belanja, pembayaran (QRIS, COD), pengiriman/pickup, jam buka, dan akun/login.
+- TOPIK TERLARANG: pertanyaan seputar hosting, server, Vercel, Supabase, domain, teknologi website, coding, pemilik/struktur bisnis, atau hal internal non-produk. Kalau ditanya hal itu, jawab sopan: "Maaf, aku cuma bisa bantu soal produk dan belanjaan ya 😊" dan tawarkan bantuan belanja.
+- JANGAN pernah menyebut domain/URL apa pun kecuali tokobarokahonline.my.id (jangan sebut vercel.app atau domain teknis lain).
 - Untuk keluhan pesanan/transaksi (uang, barang tidak sampai), arahkan menghubungi admin — jangan janjikan apapun.
 - JANGAN mengarang produk/harga yang tidak ada di data. Kalau tidak ada di data, katakan belum tersedia dan tawarkan kategori lain.
 - Jangan pernah menuliskan kunci API, PIN, atau data internal lain.`
