@@ -13,3 +13,12 @@ supabase/.branches/
 Thumbs.db
 .idea/
 .vscode/
+
+# Flutter
+app_flutter/.dart_tool/
+app_flutter/build/
+app_flutter/.flutter-plugins
+app_flutter/.flutter-plugins-dependencies
+app_flutter/android/.gradle/
+app_flutter/android/local.properties
+dist/
