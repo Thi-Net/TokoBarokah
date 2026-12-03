@@ -1,7 +1,7 @@
 // Callback dari Wijayapay -> konfirmasi pembayaran (idempoten).
 // Deploy dengan --no-verify-jwt (lihat supabase/config.toml).
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { createHash, timingSafeEqual } from 'node:crypto'
+import { createHash } from 'node:crypto'
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
@@ -18,8 +18,12 @@ const fail = (status: number, msg: string) =>
   new Response(JSON.stringify({ status: false, message: msg }), { status, headers: { 'Content-Type': 'application/json' } })
 
 function safeEq(a: string, b: string) {
-  const x = Buffer.from(a), y = Buffer.from(b)
-  return x.length === y.length && timingSafeEqual(x, y)
+  const enc = new TextEncoder()
+  const x = enc.encode(a), y = enc.encode(b)
+  if (x.length !== y.length) return false
+  let diff = 0
+  for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i]
+  return diff === 0
 }
 
 Deno.serve(async (req) => {
