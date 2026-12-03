@@ -93,18 +93,21 @@ Deno.serve(async (req) => {
   if (cat && cat.length) prodList = `Katalog: ${cat.length} produk (${avail} tersedia).\nProduk yang mungkin relevan dengan pertanyaan:\n` + matches.map(fmtProd).join('\n')
   const system = SYSTEM_BASE + '\n\n' + KB_STATIC + (prodList ? '\n\n' + prodList + '\nProduk lain tanyakan per nama; jangan mengarang produk/harga di luar daftar.' : '')
 
-  // 1) Coba LLM
+  let replyGot = false
+  // 1) Coba LLM (2 percobaan — router kadang 502 / reasoning memakan token)
   try {
     if (LLM_KEY) {
+      for (let attempt = 0; attempt < 2 && !replyGot; attempt++) {
       const ctrl = new AbortController()
-      const t = setTimeout(() => ctrl.abort(), 45000)
+      const t = setTimeout(() => ctrl.abort(), 90000)
       const res = await fetch(`${LLM_BASE}/chat/completions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${LLM_KEY}` },
         body: JSON.stringify({
           model: LLM_MODEL,
-          messages: [{ role: 'system', content: system }, ...history.map((h) => ({ role: h.role === 'assistant' ? 'assistant' : 'user', content: String(h.content).slice(0, 400) })), { role: 'user', content: msg }],
-          max_tokens: 300,
+          messages: [{ role: 'system', content: system + ' Jawab LANGSUNG tanpa proses berpikir panjang.' }, ...history.map((h) => ({ role: h.role === 'assistant' ? 'assistant' : 'user', content: String(h.content).slice(0, 400) })), { role: 'user', content: msg }],
+          max_tokens: 2500,
+          stream: false,
           temperature: 0.4,
         }),
         signal: ctrl.signal,
@@ -124,10 +127,13 @@ Deno.serve(async (req) => {
       }
       if (res.ok && reply && String(reply).trim()) {
         let out = String(reply).trim().slice(0, 800)
-        // reasoning model kadang menyisipkan proses berpikir; buang pola umum
         out = out.replace(/^<think>[\s\S]*?<\/think>\s*/, '').trim()
-        return json(req, { ok: true, reply: out, source: 'llm' })
+        if (out) {
+          replyGot = true
+          return json(req, { ok: true, reply: out, source: 'llm' })
+        }
       }
+      } // end attempt loop
     }
   } catch (_e) { /* lanjut ke fallback */ }
 
