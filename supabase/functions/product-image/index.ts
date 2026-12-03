@@ -62,7 +62,7 @@ Deno.serve(async (req: Request) => {
     }
     // URL dengan transformasi hemat: f_auto,q_auto
     const secure = ud.secure_url as string
-    const optimized = secure.replace('/upload/', '/upload/f_auto,q_auto/')
+    const optimized = secure.replace('/upload/', '/upload/f_auto,q_auto,w_1200,c_limit/')
 
     const { error: uerr } = await sb.from('products').update({ image_url: optimized }).eq('id', productId)
     if (uerr) return json({ ok: false, message: 'Simpan URL gagal: ' + uerr.message }, 500)
