@@ -720,6 +720,7 @@ async function resumePay(orderId) {
     const res = await rpc('shop_resume_payment', { p_token: session.token, p_order_id: orderId });
     if (!res || !res.ok) { toast((res && res.message) || 'Tidak bisa melanjutkan pembayaran', 'error'); if (res && res.expired) loadAccountData(); return; }
     if (pay) { clearInterval(pay.timer); clearInterval(pay.poll); }
+    closeOv('account');
     pay = { orderId, total: Number(res.amount), inv: null, timer: null, poll: null };
     if (res.resume) { pay.inv = res; renderInvoice(); } else renderPayChoice();
     openOv('pay');
