@@ -389,7 +389,7 @@ button:active { transform: scale(0.97); }
 
 <!-- MODAL LOGIN CUSTOMER -->
 <div id="modal-clogin" class="fixed inset-0 bg-slate-900/80 z-50 hidden flex items-center justify-center p-4 backdrop-blur-sm">
-  <div class="bg-white rounded-3xl shadow-2xl w-full max-w-sm p-7">
+  <div class="bg-white rounded-3xl shadow-2xl w-full max-w-sm p-7 text-slate-800">
     <div class="flex justify-between items-center mb-4">
       <h3 id="cl-heading" class="font-extrabold text-lg">Masuk Pelanggan</h3>
       <button onclick="closeCustomerLogin()" class="text-slate-400 hover:text-rose-500 text-xl"><i class="fa-solid fa-xmark"></i></button>
@@ -401,7 +401,7 @@ button:active { transform: scale(0.97); }
     <label class="block text-xs font-bold text-slate-500 uppercase mb-1">Email</label>
     <input id="cl-email" type="email" autocomplete="username" placeholder="nama@email.com" class="w-full border border-slate-300 focus:border-emerald-500 rounded-xl px-4 py-3 mb-3">
     <label class="block text-xs font-bold text-slate-500 uppercase mb-1">Password</label>
-    <input id="cl-pass" type="password" autocomplete="current-password" placeholder="Password kamu" class="w-full border border-slate-300 focus:border-emerald-500 rounded-xl px-4 py-3 mb-2">
+    <div class="relative mb-2"><input id="cl-pass" type="password" autocomplete="current-password" placeholder="Password kamu" class="w-full border border-slate-300 focus:border-emerald-500 rounded-xl px-4 py-3 pr-11"><button type="button" onclick="toggleClPass()" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" aria-label="Tampilkan password"><i id="cl-eye" class="fa-regular fa-eye"></i></button></div>
     <p id="cl-err" class="hidden text-sm text-rose-600 font-bold mb-2"></p>
     <button onclick="customerLogin()" id="cl-btn" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold py-3 rounded-xl mb-3">Masuk</button>
     <p id="cl-switch-text" class="text-sm text-slate-500 text-center">Belum punya akun? <button onclick="clShowRegister()" class="text-emerald-700 font-bold underline">Daftar di toko online</button></p>
@@ -413,8 +413,8 @@ var SB_KEY = 'sb_publishable_ZyeF0KWUjAuH9quXYELRuw_HlDDlBo0';
 function openCustomerLogin() {
   // sudah punya sesi di shop? langsung ke /shop
   try {
-    var s = JSON.parse(localStorage.getItem('shop_session_v1') || 'null');
-    if (s && s.token) { location.href = '/shop'; return; }
+    var s = JSON.parse(localStorage.getItem('shop_session') || 'null');
+    if (s && s.token && String(s.token).indexOf('TK') === 0) { location.href = '/shop'; return; }
   } catch (e) {}
   document.getElementById('cl-err').classList.add('hidden');
   setClMode(false);
@@ -456,9 +456,16 @@ function customerLogin() {
   }).then(function(r){ return r.json(); }).then(function(res) {
     btn.disabled = false; btn.innerText = clIsRegister ? 'Daftar' : 'Masuk';
     if (!res.ok) { err.innerText = res.message || 'Gagal.'; err.classList.remove('hidden'); return; }
-    localStorage.setItem('shop_session_v1', JSON.stringify({ token: res.token, customerId: res.customerId, email: email, name: res.name }));
+    var sess = { token: res.token, name: res.name || name, email: email, cid: res.customerId || '' };
+    localStorage.setItem('shop_session', JSON.stringify(sess));
     location.href = '/shop';
   }).catch(function(e) { btn.disabled = false; btn.innerText = clIsRegister ? 'Daftar' : 'Masuk'; err.innerText = 'Gagal terhubung.'; err.classList.remove('hidden'); });
+}
+function toggleClPass() {
+  var p = document.getElementById('cl-pass');
+  var eye = document.getElementById('cl-eye');
+  p.type = p.type === 'password' ? 'text' : 'password';
+  eye.className = p.type === 'password' ? 'fa-regular fa-eye' : 'fa-regular fa-eye-slash';
 }
 document.getElementById('cl-pass').addEventListener('keydown', function(e){ if (e.key === 'Enter') customerLogin(); });
 </script>
