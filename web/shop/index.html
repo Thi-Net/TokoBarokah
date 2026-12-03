@@ -412,6 +412,10 @@ function pickLocation() {
 async function checkout() {
   if (!cart.length) return;
   if (!session) { afterAuth = () => { openCart(); checkout(); }; closeOv('cart'); return openAuth('login'); }
+  if (session.phoneStatus === 'missing') {
+    toast('Lengkapi nomor HP di Profil dulu untuk melanjutkan pesanan.', 'error');
+    closeOv('cart'); openAccount(); return;
+  }
   const payload = { p_token: session.token, p_items: cart.map((l) => ({ productId: l.productId, unit: l.unit, qty: l.qty })), p_note: ($('c-note') || {}).value || '', p_name: session.name || '', p_fulfillment: fulfillment };
   if (fulfillment === 'delivery') {
     const addr = ($('c-addr').value || '').trim(), slot = $('c-slot').value;
@@ -457,7 +461,7 @@ function renderProduct() {
 
 /* ============ AUTH ============ */
 function saveSession(res) {
-  session = { token: res.token, name: res.name || '', email: res.email || '', cid: res.customerId || '' }; jset('shop_session', session);
+  session = { token: res.token, name: res.name || '', email: res.email || '', cid: res.customerId || '', phoneStatus: res.phoneStatus || (res.phone ? 'ok' : '') }; jset('shop_session', session);
   // keranjang per-akun: muat keranjang akun, gabungkan keranjang anon yang dibuat sebelum login
   loadCartFor();
   const anon = jget('shop_cart_v2_anon', []);
@@ -494,24 +498,30 @@ function openAuth(mode) {
       <button class="w-9 h-9 rounded-full bg-slate-100" data-act="close" data-v="auth" aria-label="Tutup"><i class="fa-solid fa-xmark"></i></button></div>
     <div class="space-y-3 mt-5">
       ${reg ? '<div><label class="text-xs font-semibold text-slate-600" for="a-name">Nama lengkap</label><input id="a-name" class="inp mt-1" maxlength="80" autocomplete="name"></div>' : ''}
-      <div><label class="text-xs font-semibold text-slate-600" for="a-email">Email</label><input id="a-email" type="email" class="inp mt-1" autocomplete="email" inputmode="email"></div>
+      ${reg ? `<div><label class="text-xs font-semibold text-slate-600" for="a-phone">Nomor HP <span class="text-rose-500">*</span></label><input id="a-phone" type="tel" class="inp mt-1" placeholder="08xxxxxxxxxx" maxlength="16" autocomplete="tel" inputmode="tel"></div>
+      <div><label class="text-xs font-semibold text-slate-600" for="a-email">Email <span class="font-normal text-slate-400">(opsional)</span></label><input id="a-email" type="email" class="inp mt-1" autocomplete="email" inputmode="email"></div>` : '<div><label class="text-xs font-semibold text-slate-600" for="a-email">Email atau nomor HP</label><input id="a-email" type="text" class="inp mt-1" autocomplete="username"></div>'}
       <div><label class="text-xs font-semibold text-slate-600" for="a-pass">Password ${reg ? '<span class="font-normal text-slate-400">(min. 8 karakter)</span>' : ''}</label>
         <div class="relative"><input id="a-pass" type="password" class="inp mt-1 !pr-11" autocomplete="${reg ? 'new-password' : 'current-password'}"><button type="button" class="absolute right-3 top-[1.35rem] text-slate-400" data-act="eye" aria-label="Tampilkan password"><i class="fa-regular fa-eye"></i></button></div></div>
       <p id="a-err" class="hidden text-sm text-rose-600 bg-rose-50 rounded-xl px-3 py-2"></p>
       <button id="a-go" class="btn btn-primary w-full !py-3.5" data-act="auth-go" data-v="${reg ? 'register' : 'login'}">${reg ? 'Daftar' : 'Masuk'}</button>
       <p class="text-center text-sm text-slate-500">${reg ? 'Sudah punya akun?' : 'Belum punya akun?'} <button class="font-semibold text-emerald-700" data-act="auth-mode" data-v="${reg ? 'login' : 'register'}">${reg ? 'Masuk' : 'Daftar sekarang'}</button></p></div></div>`;
   openOv('auth');
-  ['a-email', 'a-pass', 'a-name'].forEach((id) => { const e = $(id); if (e) e.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') $('a-go').click(); }); });
+  ['a-email', 'a-pass', 'a-name', 'a-phone'].forEach((id) => { const e = $(id); if (e) e.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') $('a-go').click(); }); });
 }
 async function doAuth(mode) {
   const email = $('a-email').value.trim(), pass = $('a-pass').value, name = $('a-name') ? $('a-name').value.trim() : '';
   const err = (m) => { const e = $('a-err'); e.textContent = m; e.classList.remove('hidden'); };
-  if (!email || !pass) return err('Email dan password wajib diisi.');
+  const phone = $('a-phone') ? $('a-phone').value.trim() : '';
+  if (!email || !pass) return err(mode === 'register' ? 'Nomor HP dan password wajib diisi.' : 'Email/nomor HP dan password wajib diisi.');
   if (mode === 'register' && !name) return err('Nama wajib diisi.');
+  if (mode === 'register') {
+    const ph = phone.replace(/[^0-9]/g, '');
+    if (ph.length < 9 || ph.length > 14) return err('Nomor HP wajib diisi (contoh: 08123456789).');
+  }
   if (mode === 'register' && pass.length < 8) return err('Password minimal 8 karakter.');
   const b = $('a-go'), lbl = mode === 'register' ? 'Daftar' : 'Masuk'; b.disabled = true; b.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Memproses…';
   try {
-    const res = mode === 'register' ? await rpc('shop_register_email', { p_email: email, p_password: pass, p_name: name }) : await rpc('shop_login_email', { p_email: email, p_password: pass });
+    const res = mode === 'register' ? await rpc('shop_register_email', { p_email: email, p_phone: phone, p_password: pass, p_name: name }) : await rpc('shop_login_email', { p_email: email, p_password: pass });
     if (!res || !res.ok) { b.disabled = false; b.textContent = lbl; return err((res && res.message) || 'Gagal. Coba lagi.'); }
     saveSession(res); closeOv('auth'); toast('Selamat datang, ' + (res.name || 'pelanggan') + '!', 'ok');
     const cb = afterAuth; afterAuth = null; if (cb) cb(); else if ($('ov-account').classList.contains('open')) renderAccount();
@@ -536,7 +546,7 @@ async function loadAccountData() {
   if (!session) return;
   try {
     const [pr, od] = await Promise.all([rpc('shop_get_profile', { p_token: session.token }), rpc('shop_my_orders', { p_token: session.token })]);
-    if (pr && pr.ok) { profile = pr.profile; stats = pr.stats; if (profile.name) { session.name = profile.name; jset('shop_session', session); renderHeader(); } }
+    if (pr && pr.ok) { profile = pr.profile; stats = pr.stats; if (profile.name) session.name = profile.name; if (profile.phoneStatus) session.phoneStatus = profile.phoneStatus; jset('shop_session', session); renderHeader(); }
     if (od && od.ok) ordersData = od;
   } catch (e) { toast('Gagal memuat data akun', 'error'); }
   if ($('ov-account').classList.contains('open')) renderAccount();
@@ -550,6 +560,7 @@ function renderAccount() {
       <div class="flex items-center gap-3.5"><div class="w-14 h-14 rounded-2xl bg-white/20 grid place-items-center text-2xl font-bold shrink-0">${esc(nm.charAt(0).toUpperCase())}</div>
         <div class="min-w-0 flex-1"><p class="font-bold text-lg truncate">${esc(nm)}</p><p class="text-emerald-100 text-sm truncate">${esc(em)}</p></div>
         <button class="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 shrink-0" data-act="close" data-v="account" aria-label="Tutup"><i class="fa-solid fa-xmark"></i></button></div>
+      ${session.phoneStatus === 'missing' ? '<div class="mx-5 mt-3 rounded-2xl bg-amber-50 border border-amber-200 px-4 py-3 flex items-start gap-3"><i class="fa-solid fa-triangle-exclamation text-amber-600 mt-0.5"></i><div><p class="text-sm font-semibold text-amber-800">Nomor HP belum diisi</p><p class="text-xs text-amber-700 mt-0.5">Lengkapi nomor HP di tab Profil agar bisa melanjutkan pesanan.</p><button class="mt-2 text-xs font-bold text-amber-900 underline" data-act="acc-tab" data-v="profile">Isi sekarang</button></div></div>' : ''}
       <div class="grid grid-cols-3 gap-2 mt-4 text-center">
         <div class="bg-white/10 rounded-xl py-2"><p class="font-bold">${stats ? stats.orders : '–'}</p><p class="text-[11px] text-emerald-100">Pesanan</p></div>
         <div class="bg-white/10 rounded-xl py-2"><p class="font-bold">${stats ? rp(stats.spent) : '–'}</p><p class="text-[11px] text-emerald-100">Total belanja</p></div>
@@ -600,7 +611,7 @@ function profileHtml() {
   return `<div class="space-y-4">
     <div><label class="text-xs font-semibold text-slate-600" for="p-name">Nama lengkap</label><input id="p-name" class="inp mt-1" maxlength="80" value="${esc(profile.name)}"></div>
     <div><label class="text-xs font-semibold text-slate-600" for="p-email">Email</label><input id="p-email" class="inp mt-1" value="${esc(profile.email)}" disabled></div>
-    <div><label class="text-xs font-semibold text-slate-600" for="p-phone">Nomor WhatsApp</label><input id="p-phone" class="inp mt-1" inputmode="tel" placeholder="08xxxxxxxxxx" maxlength="20" value="${esc(profile.contactPhone)}"><p class="text-[11px] text-slate-400 mt-1">Dipakai toko untuk menghubungi Anda saat pesanan diantar.</p></div>
+    <div><label class="text-xs font-semibold text-slate-600" for="p-phone">Nomor HP/WhatsApp <span class="text-rose-500">*</span></label><input id="p-phone" class="inp mt-1" inputmode="tel" placeholder="08xxxxxxxxxx" maxlength="20" value="${esc(profile.contactPhone)}"><p class="text-[11px] text-slate-400 mt-1">Dipakai toko untuk menghubungi Anda saat pesanan diantar.</p></div>
     <div><label class="text-xs font-semibold text-slate-600" for="p-addr">Alamat utama</label><textarea id="p-addr" rows="3" maxlength="400" class="inp mt-1" placeholder="Otomatis terisi saat memilih pengantaran">${esc(profile.defaultAddress)}</textarea></div>
     <button id="p-save" class="btn btn-primary w-full !py-3" data-act="save-profile">Simpan perubahan</button></div>`;
 }

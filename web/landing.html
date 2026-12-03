@@ -450,6 +450,8 @@ function clShowRegister() { setClMode(true); }
 function setClMode(register) {
   clIsRegister = register;
   document.getElementById('cl-reg-extra').classList.toggle('hidden', !register);
+  document.getElementById('cl-phone-wrap').classList.toggle('hidden', !register);
+  document.getElementById('cl-email-label').innerText = register ? 'Email (opsional)' : 'Email atau nomor HP';
   document.getElementById('cl-btn').innerText = register ? 'Daftar' : 'Masuk';
   document.getElementById('cl-heading').innerText = register ? 'Daftar Pelanggan' : 'Masuk Pelanggan';
   document.getElementById('cl-switch-text').innerHTML = register
@@ -464,10 +466,15 @@ function customerLogin() {
   var btn = document.getElementById('cl-btn');
   err.classList.add('hidden');
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { err.innerText = 'Email tidak valid.'; err.classList.remove('hidden'); return; }
-  if (clIsRegister && pass.length < 6) { err.innerText = 'Password minimal 6 karakter.'; err.classList.remove('hidden'); return; }
+  if (clIsRegister && pass.length < 8) { err.innerText = 'Password minimal 8 karakter.'; err.classList.remove('hidden'); return; }
   btn.disabled = true; btn.innerText = clIsRegister ? 'Mendaftar...' : 'Masuk...';
   var url = SB_URL + '/rest/v1/rpc/' + (clIsRegister ? 'shop_register_email' : 'shop_login_email');
-  var body = clIsRegister ? { p_email: email, p_password: pass, p_name: name } : { p_email: email, p_password: pass };
+  var phone = document.getElementById('cl-phone') ? document.getElementById('cl-phone').value.trim() : '';
+  if (clIsRegister) {
+    var ph = phone.replace(/[^0-9]/g, '');
+    if (ph.length < 9 || ph.length > 14) { err.innerText = 'Nomor HP wajib diisi (contoh: 08123456789).'; err.classList.remove('hidden'); btn.disabled = false; btn.innerText = 'Daftar'; return; }
+  }
+  var body = clIsRegister ? { p_email: email, p_phone: phone, p_password: pass, p_name: name } : { p_email: email, p_password: pass };
   fetch(url, {
     method: 'POST',
     headers: { 'apikey': SB_KEY, 'Authorization': 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' },
