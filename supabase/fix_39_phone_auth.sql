@@ -293,3 +293,34 @@ grant execute on function
   shop_create_order(text, json, text, text, text, text, double precision, double precision, date, text)
 to anon, authenticated;
 revoke execute on function _shop_create_order_impl(text, json, text, text, text, text, double precision, double precision, date, text) from anon, authenticated;
+
+-- ---------- 8. resume payment: kirim orderTotal untuk rincian biaya admin QRIS ----------
+create or replace function shop_resume_payment(p_token text, p_order_id text) returns json
+language plpgsql security definer set search_path = public
+as $$
+declare v_cid text := _shop_auth(p_token); o record; pm record;
+begin
+  if v_cid is null then return json_build_object('ok', false, 'message', 'Sesi tidak valid.'); end if;
+  select * into o from orders where id = p_order_id and customer_id = v_cid;
+  if not found then return json_build_object('ok', false, 'message', 'Order tidak ditemukan.'); end if;
+  if o.status <> 'pending' then
+    return json_build_object('ok', false, 'message', 'Order ini sudah tidak menunggu pembayaran.');
+  end if;
+  select * into pm from payments where order_id = o.id and provider = 'wijayapay' order by created_at desc limit 1;
+  if found then
+    if pm.status = 'paid' then
+      return json_build_object('ok', false, 'message', 'Pembayaran sudah diterima.');
+    end if;
+    if coalesce(pm.expires_at, pm.created_at + interval '1 hour') <= now() then
+      update payments set status = 'expired' where id = pm.id and status = 'initiated';
+      update orders set status = 'cancelled', updated_at = now() where id = o.id;
+      return json_build_object('ok', false, 'expired', true, 'message', 'Waktu pembayaran habis. Silakan buat pesanan baru.');
+    end if;
+    return json_build_object('ok', true, 'resume', true, 'paymentId', pm.id, 'method', pm.method,
+      'amount', coalesce(pm.amount_due, pm.amount), 'orderTotal', o.total,
+      'payUrl', pm.pay_url, 'qrImage', pm.qr_image,
+      'qrString', pm.qr_string, 'expiresAt', pm.expires_at);
+  end if;
+  return json_build_object('ok', true, 'needCreate', true, 'amount', o.total);
+end;
+$$;
