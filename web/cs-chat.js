@@ -31,7 +31,7 @@ function csShellHtml() {
       '<div id="cs-body" class="flex-1 overflow-y-auto px-4 py-3 space-y-2.5 text-sm" style="min-height:16rem"></div>' +
       '<div class="px-3 pb-2 pt-1 flex flex-wrap gap-1.5 border-t border-slate-100" id="cs-chips"></div>' +
       '<div class="p-3 border-t border-slate-100 flex items-center gap-2">' +
-        '<input id="cs-input" type="text" class="flex-1 border border-slate-300 focus:border-emerald-500 rounded-full px-4 py-2.5 text-sm outline-none" placeholder="Tulis pertanyaan…" maxlength="500" autocomplete="off">' +
+        '<input id="cs-input" type="text" class="flex-1 border border-slate-300 focus:border-emerald-500 rounded-full px-4 py-2.5 text-sm text-slate-800 bg-white outline-none" style="color:#1e293b;background:#fff" placeholder="Tulis pertanyaan…" maxlength="500" autocomplete="off">' +
         '<button id="cs-send" class="w-10 h-10 shrink-0 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white grid place-items-center disabled:opacity-50" aria-label="Kirim"><i class="fa-solid fa-paper-plane text-sm"></i></button>' +
       '</div>' +
     '</div>' +
