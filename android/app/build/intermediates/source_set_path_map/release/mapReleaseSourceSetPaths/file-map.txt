@@ -1,0 +1,7 @@
+com.tokoklontong.pos.app-pngs-0 /tmp/tb/android/app/build/generated/res/pngs/release
+com.tokoklontong.pos.app-resValues-1 /tmp/tb/android/app/build/generated/res/resValues/release
+com.tokoklontong.pos.app-packageReleaseResources-2 /tmp/tb/android/app/build/intermediates/incremental/release/packageReleaseResources/merged.dir
+com.tokoklontong.pos.app-packageReleaseResources-3 /tmp/tb/android/app/build/intermediates/incremental/release/packageReleaseResources/stripped.dir
+com.tokoklontong.pos.app-release-4 /tmp/tb/android/app/build/intermediates/merged_res/release/mergeReleaseResources
+com.tokoklontong.pos.app-main-5 /tmp/tb/android/app/src/main/res
+com.tokoklontong.pos.app-release-6 /tmp/tb/android/app/src/release/res

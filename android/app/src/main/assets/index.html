@@ -10,6 +10,7 @@
     <script src="libs/chart.umd.js"></script>
     <script src="libs/xlsx.full.min.js"></script>
     <script src="libs/html5-qrcode.min.js"></script>
+    <script src="libs/qrcode.min.js"></script>
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&display=swap');
         body { font-family: 'Rubik', -apple-system, 'Segoe UI', Roboto, sans-serif; }
@@ -204,6 +205,7 @@
                                 <label class="block text-xs font-bold text-slate-500 uppercase mb-1">Nama yg Utang</label>
                                 <select id="co-creditor" class="w-full border rounded-xl px-4 py-2.5 text-sm bg-slate-50"><option value="">— memuat nama —</option></select>
                                 <button type="button" onclick="coAddCreditor()" class="w-full bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold py-2 rounded-xl text-xs"><i class="fa-solid fa-user-plus mr-1"></i> Tambah Nama Baru</button>
+                                <button type="button" onclick="coDeleteCreditor()" class="w-full bg-rose-50 border border-rose-200 text-rose-700 font-bold py-2 rounded-xl text-xs"><i class="fa-solid fa-user-minus mr-1"></i> Hapus Nama Terpilih</button>
                             </div>
                             <div id="co-pin-field" class="hidden">
                                 <label class="block text-xs font-bold text-slate-500 uppercase mb-1">PIN Admin (wajib)</label>
@@ -426,9 +428,13 @@
 var KPOS_SESSION_MINUTES = 720;
 function kposAccessToken() { try { return sessionStorage.getItem('kpos_access_token') || ''; } catch (e) { return ''; } }
 function kposBearer() { var t = kposAccessToken(); return t ? t : (localStorage.getItem('kpos_sb_key') || ''); }
+function kposApiHeaders(token) {
+  var k = localStorage.getItem('kpos_sb_key') || 'sb_publishable_ZyeF0KWUjAuH9quXYELRuw_HlDDlBo0';
+  return { 'apikey': k, 'Authorization': 'Bearer ' + (token || k), 'Content-Type': 'application/json' };
+}
 async function kposAuthLogin(email, password) {
-  var u = (localStorage.getItem('kpos_sb_url') || '').replace(/\/$/, '');
-  var k = localStorage.getItem('kpos_sb_key') || '';
+  var u = (localStorage.getItem('kpos_sb_url') || 'https://zosdcuiulgpjevgbyquw.supabase.co').replace(/\/$/, '');
+  var k = localStorage.getItem('kpos_sb_key') || 'sb_publishable_ZyeF0KWUjAuH9quXYELRuw_HlDDlBo0';
   var r = await fetch(u + '/auth/v1/token?grant_type=password', {
     method: 'POST', headers: { 'apikey': k, 'Content-Type': 'application/json' },
     body: JSON.stringify({ email: email, password: password })
@@ -442,8 +448,8 @@ async function kposAuthLogin(email, password) {
   return d;
 }
 async function kposAuthRefresh() {
-  var u = (localStorage.getItem('kpos_sb_url') || '').replace(/\/$/, '');
-  var k = localStorage.getItem('kpos_sb_key') || '';
+  var u = (localStorage.getItem('kpos_sb_url') || 'https://zosdcuiulgpjevgbyquw.supabase.co').replace(/\/$/, '');
+  var k = localStorage.getItem('kpos_sb_key') || 'sb_publishable_ZyeF0KWUjAuH9quXYELRuw_HlDDlBo0';
   var rt = ''; try { rt = sessionStorage.getItem('kpos_refresh_token') || ''; } catch (e) {}
   if (!rt) return false;
   var r = await fetch(u + '/auth/v1/token?grant_type=refresh_token', {
@@ -1492,8 +1498,8 @@ const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'
         function coOnMethod() {
             const isBon = document.getElementById('co-method').value === 'bon';
             document.getElementById('co-bon-fields').classList.toggle('hidden', !isBon);
-            // fix_40: PIN admin wajib untuk semua metode — field selalu tampil
-            document.getElementById('co-pin-field').classList.remove('hidden');
+            // PIN hanya untuk bon (QRIS/cash tanpa PIN); QRIS POS tetap divalidasi PIN tersimpan server-side
+            document.getElementById('co-pin-field').classList.toggle('hidden', !isBon);
         }
 
         function coLoadCreditors() {
@@ -1504,6 +1510,24 @@ const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'
                     ? list.map(c => `<option value="${escHtml(c.id)}">${escHtml(c.name)}</option>`).join('')
                     : '<option value="">— belum ada nama, tambah dulu —</option>';
             }).withFailureHandler(() => { sel.innerHTML = '<option value="">— gagal memuat nama —</option>'; }).getCreditors();
+        }
+
+        function coDeleteCreditor() {
+            const sel = document.getElementById('co-creditor');
+            const id = sel ? sel.value : '';
+            const name = sel && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex].text : '';
+            if(!id) { showToast('Pilih nama yang mau dihapus dulu', 'warning'); return; }
+            const pin = (document.getElementById('co-pin').value || '').trim() || localStorage.getItem('kpos_admin_pin') || '';
+            if(!pin) { showToast('Isi PIN Admin untuk menghapus nama', 'warning'); return; }
+            if(!confirm('Hapus "' + name + '" dari daftar pengutang?\nBisa hanya jika semua utangnya sudah lunas.')) return;
+            fetch((localStorage.getItem('kpos_sb_url') || '') + '/rest/v1/rpc/delete_creditor', {
+                method: 'POST',
+                headers: { 'apikey': localStorage.getItem('kpos_sb_key') || '', 'Authorization': 'Bearer ' + kposBearer(), 'Content-Type': 'application/json' },
+                body: JSON.stringify({ p_pin: pin, p_creditor_id: id })
+            }).then(r => r.json()).then(res => {
+                showToast(res.message || (res.ok ? 'Terhapus' : 'Gagal'), res.ok ? 'success' : 'warning');
+                if(res.ok) { try { localStorage.setItem('kpos_admin_pin', pin); } catch (e) {} coLoadCreditors(); }
+            }).catch(e => showToast('Gagal: ' + e, 'warning'));
         }
 
         function coAddCreditor() {
@@ -1530,6 +1554,7 @@ const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'
             if(method === 'bon' && !creditorId) { showToast('Pilih nama yg utang dulu (atau tambah baru)', 'warning'); return; }
             const pin = (document.getElementById('co-pin').value || '').trim() || localStorage.getItem('kpos_admin_pin') || '';
             if(method === 'bon' && !pin) { showToast('Isi PIN Admin untuk pembayaran bon', 'warning'); return; }
+            if(method === 'qris') { startPosQris(pin || localStorage.getItem('kpos_admin_pin') || '', coNote); return; }
             const coNote = (document.getElementById('co-note').value || '').trim() || null;
             const btn = document.getElementById('btn-co-confirm');
             btn.disabled = true; btn.innerText = 'Memproses...';
@@ -1542,6 +1567,82 @@ const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'
             }).withFailureHandler(err => { btn.disabled = false; btn.innerText = 'Konfirmasi Bayar'; document.getElementById('btn-checkout').disabled = false; document.getElementById('btn-checkout').innerText = 'Bayar'; showToast(err.message, 'warning'); }).processMultiSale(cartItems, method, creditorId, pin, coNote);
         }
 
+        // ===== QRIS POS (invoice dinamis Wijayapay) =====
+        var posQrisTimer = null;
+        function startPosQris(pin, note) {
+            if(!window.__kposConnected) { showToast('Hubungkan Supabase dulu', 'warning'); return; }
+            var auth = kposAccessToken();
+            if(!auth) { showToast('Sesi staf berakhir — login ulang', 'warning'); return; }
+            var items = cartItems.map(function(it){ return { productId: it.productId, unitName: it.unitName, qty: it.qty }; });
+            fetch((localStorage.getItem('kpos_sb_url') || '') + '/functions/v1/pos-qris', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + auth },
+                body: JSON.stringify({ pin: pin, items: items, note: note })
+            }).then(function(r){ return r.json(); }).then(function(res){
+                if(!res || !res.ok) { showToast((res && res.message) || 'Gagal membuat QRIS', 'error'); return; }
+                showQrisModal(res);
+                pollPosQris(res.ref);
+            }).catch(function(e){ showToast('Gagal: ' + e.message, 'error'); });
+        }
+        function showQrisModal(inv) {
+            var html = '<div style="text-align:center">'
+                + '<p style="margin-bottom:8px">Total: <b style="color:#2563eb;font-size:20px">Rp ' + Number(inv.total).toLocaleString('id-ID') + '</b></p>'
+                + (inv.qrImage ? '<img src="' + escHtml(inv.qrImage) + '" alt="QRIS" style="width:240px;height:240px;object-fit:contain;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:8px">'
+                   : inv.qrString ? '<div id="pos-qris-canvas" style="display:inline-block;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px"></div>'
+                   : '<p>QR tidak tersedia</p>')
+                + '<p style="font-size:12px;color:#64748b;margin-top:10px">Minta pelanggan scan. Status dicek otomatis.</p>'
+                + '<p id="pos-qris-status" style="font-weight:700;margin-top:6px">⏳ Menunggu pembayaran…</p>'
+                + '<button onclick="closeQrisModal()" style="margin-top:12px;background:#f1f5f9;border:0;border-radius:10px;padding:8px 18px;font-weight:700;cursor:pointer">Tutup</button>'
+                + '</div>';
+            var m = document.getElementById('modal-qris');
+            if(!m) {
+                m = document.createElement('div');
+                m.id = 'modal-qris';
+                m.className = 'fixed inset-0 bg-slate-900/70 z-50 hidden items-center justify-center p-4';
+                m.innerHTML = '<div class="bg-white rounded-2xl p-6 w-full max-w-sm"><h3 class="font-extrabold text-slate-800 text-lg mb-3 text-center">Bayar QRIS</h3><div id="pos-qris-body"></div></div>';
+                document.body.appendChild(m);
+            }
+            m.querySelector('#pos-qris-body').innerHTML = html;
+            m.classList.remove('hidden'); m.classList.add('flex');
+            if(!inv.qrImage && inv.qrString && window.QRCode) {
+                new QRCode(document.getElementById('pos-qris-canvas'), { text: inv.qrString, width: 220, height: 220 });
+            }
+        }
+        function pollPosQris(ref) {
+            clearInterval(posQrisTimer);
+            var n = 0;
+            posQrisTimer = setInterval(function() {
+                n++;
+                var auth = kposAccessToken();
+                if(!auth) { clearInterval(posQrisTimer); return; }
+                fetch((localStorage.getItem('kpos_sb_url') || '') + '/rest/v1/rpc/pos_qris_status', {
+                    method: 'POST',
+                    headers: kposApiHeaders(auth),
+                    body: JSON.stringify({ p_ref: ref })
+                }).then(function(r){ return r.json(); }).then(function(res){
+                    if(!res || !res.ok) return;
+                    var st = document.getElementById('pos-qris-status');
+                    if(res.status === 'paid') {
+                        clearInterval(posQrisTimer);
+                        if(st) st.textContent = '✅ Pembayaran diterima!';
+                        setTimeout(function(){ closeQrisModal(); }, 1200);
+                        cartItems = []; renderCart(); loadDashboardData();
+                        showToast('Transaksi QRIS Berhasil!', 'success');
+                    } else if(res.status === 'expired' || res.status === 'cancelled') {
+                        clearInterval(posQrisTimer);
+                        if(st) st.textContent = '❌ ' + (res.status === 'expired' ? 'Kedaluwarsa' : 'Dibatalkan') + ' — coba lagi';
+                    } else if(n > 120) { // 10 menit
+                        clearInterval(posQrisTimer);
+                        if(st) st.textContent = '⏱ Berhenti mengecek (masih menunggu)';
+                    }
+                }).catch(function(){});
+            }, 5000);
+        }
+        function closeQrisModal() {
+            clearInterval(posQrisTimer);
+            var m = document.getElementById('modal-qris');
+            if(m) { m.classList.add('hidden'); m.classList.remove('flex'); }
+        }
         // Kolom search bukan kolom email: pengelola sandi kadang menumpahkan
         // email ke input teks pertama saat saran diklik. Bersihkan di titik kunci.
         function clearSearchAutofill() {

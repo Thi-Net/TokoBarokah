@@ -1,5 +1,5 @@
 {
-  "appVersion": "2.7.14",
-  "apkUrl": "https://github.com/Thi-Net/TokoBarokah/releases/download/v2.7.14/KelontongPOS-v2.7.14.apk",
-  "notes": "PIN admin kini wajib untuk semua transaksi kasir (bukan hanya bon)"
+  "appVersion": "2.7.15",
+  "apkUrl": "https://github.com/Thi-Net/TokoBarokah/releases/download/v2.7.15/KelontongPOS-v2.7.15.apk",
+  "notes": "QRIS langsung di kasir (QR dinamis senilai total), PIN hanya untuk bon, hapus nama pengutang lunas, login toko pakai nomor HP lagi"
 }

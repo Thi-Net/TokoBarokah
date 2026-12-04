@@ -17,11 +17,12 @@ const FN_MAP = {
   getActiveProductsList:        { rpc: 'get_active_products_list', args: [] },
   getStockLedgerData:           { rpc: 'get_stock_ledger_data', args: [] },
   getDailyOmzetData:            { rpc: 'get_daily_omzet_data', args: ['p_date'] },
-  getFilteredFinancialReport:   { rpc: 'get_filtered_financial_report', args: ['p_period', 'p_date'] },
+  getFilteredFinancialReport:   { rpc: 'get_filtered_financial_report', args: ['p_type', 'p_date'] },
   checkProductExists:           { rpc: 'check_product_exists', args: ['p_name', 'p_unit'] },
   getRawSheetData:              { rpc: 'get_raw_table', args: ['p_table'] },
   updateSellingPrice:           { rpc: 'update_selling_price', args: ['p_product_id', 'p_unit_name', 'p_new_price'] },
-  processMultiSale:             { rpc: 'process_multi_sale', args: ['p_items'] },
+  processMultiSale:             { rpc: 'process_multi_sale', args: ['p_items', 'p_payment_method', 'p_creditor_id', 'p_pin', 'p_note'] },
+  getCreditors:                 { rpc: 'get_creditors', args: [] },
 };
 
 // Fungsi tulis yang payload-nya objek dari UI -> konversi ke param postgres
@@ -41,7 +42,7 @@ const ADAPTERS = {
   },
   addNewProduct(p) {
     return ['add_new_product', { p_name: p.name, p_category: p.category, p_base_unit: p.baseUnit,
-      p_hpp: p.hpp, p_selling_price: p.sellingPrice }];
+      p_hpp: p.hpp, p_selling_price: p.sellingPrice, p_barcode: p.barcode || '' }];
   },
   addNewUnitToProduct(p) {
     return ['add_new_unit_to_product', { p_product_id: p.productId, p_unit_name: p.unitName,
@@ -123,18 +124,61 @@ const Bridge = {
     if (!this.url || !this.key) throw new Error('Supabase belum diatur');
     const headers = this.headers();
     headers['Prefer'] = 'resolution=merge-duplicates';
-    const cols = (matrix[0] || []).map(c => String(c).trim());
+    const cols = (matrix[0] || []).map(c => String(c).trim().toLowerCase());
     const rows = matrix.slice(1)
       .filter(r => r.some(c => String(c).trim() !== ''))
       .map(r => {
         const o = {};
-        cols.forEach((c, i) => { o[c] = r[i] !== undefined ? r[i] : ''; });
+        cols.forEach((c, i) => {
+          let v = r[i] !== undefined ? r[i] : '';
+          const s = String(v).trim();
+          if (/^(true|false)$/i.test(s)) v = s.toLowerCase() === 'true';
+          else if (s !== '' && !isNaN(s) && /^(reorder_point|conversion_rate|price|amount|total_|qty|balance|hpp)/.test(c)) v = Number(s);
+          o[c] = v;
+        });
         return o;
       });
     if (rows.length === 0) return { status: 'success' };
     let table, conflict;
-    if (sheetName === 'PRODUCTS') { table = 'products'; conflict = 'id'; }
-    else if (sheetName === 'PRODUCT_UNITS') { table = 'product_units'; conflict = 'product_id,unit_name'; }
+    if (sheetName === 'PRODUCTS') {
+      table = 'products'; conflict = 'id';
+      // buang baris tanpa id + dedupe id kembar
+      const knownIds = {}; const uniqP = [];
+      for (const r of rows) {
+        r.id = String(r.id || '').trim();
+        if (!r.id) continue;
+        knownIds[r.id] = r;
+      }
+      for (const k in knownIds) uniqP.push(knownIds[k]);
+      rows.length = 0; uniqP.forEach(r => rows.push(r));
+    }
+    else if (sheetName === 'PRODUCT_UNITS') {
+      table = 'product_units'; conflict = 'product_id,unit_name';
+      // Validasi FK: buang baris dengan product_id kosong/tak dikenal (mencegah foreign key violation)
+      const known = {};
+      (globalProducts || []).forEach(p => { known[p.id] = true; });
+      const valid = [];
+      let skipped = 0;
+      for (const r of rows) {
+        const pid = String(r.product_id || '').trim();
+        r.product_id = pid;
+        r.unit_name = String(r.unit_name || '').trim().toLowerCase();
+        if (!pid || (Object.keys(known).length > 0 && !known[pid])) { skipped++; continue; }
+        if (!r.unit_name) { skipped++; continue; }
+        valid.push(r);
+      }
+      if (valid.length === 0) throw new Error('Tidak ada baris valid: product_id harus produk yang sudah terdaftar (mis. PRD-001). Baris ditolak: ' + skipped);
+      // Dedupe: baris kembar (product_id+unit_name sama) → simpan hanya yang terakhir
+      const seen = {};
+      const uniq = [];
+      for (const r of valid) {
+        const key = r.product_id + '|' + r.unit_name;
+        seen[key] = r; // yang belakangan menang
+      }
+      for (const k in seen) uniq.push(seen[k]);
+      rows.length = 0; uniq.forEach(r => rows.push(r));
+      Bridge._lastSkipped = skipped + (valid.length - uniq.length);
+    }
     else throw new Error('Simpan langsung hanya untuk tabel PRODUCTS / PRODUCT_UNITS');
     const res = await fetch(this.url + '/rest/v1/' + table + '?on_conflict=' + conflict, {
       method: 'POST', headers: headers, body: JSON.stringify(rows)
@@ -251,7 +295,7 @@ async function ensureSupabase() {
     try {
       const prods = await Bridge.call('getActiveProductsList', []);
       window.__kposConnected = true;
-      if (window.setConnStatus) window.setConnStatus('ok', '● Online (Supabase)');
+      if (window.setConnStatus) window.setConnStatus('ok', '● Online');
       if (window.showToast) showToast('Terkoneksi Supabase: ' + (prods ? prods.length : 0) + ' produk', 'success');
     } catch (e) {
       window.__kposConnected = false;

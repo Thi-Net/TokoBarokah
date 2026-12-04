@@ -10,13 +10,30 @@ android {
         applicationId "com.tokoklontong.pos"
         minSdk 26
         targetSdk 35
-        versionCode 1
-        versionName "1.0"
+        versionCode 202715
+        versionName "2.7.15"
+    }
+
+    signingConfigs {
+        release {
+            def ks = System.getenv("KS_FILE") ?: (project.findProperty('ksFile') ?: '')
+            def ksPw = System.getenv("KS_PASSWORD") ?: (project.findProperty('ksPassword') ?: '')
+            def ksAlias = System.getenv("KS_ALIAS") ?: (project.findProperty('ksAlias') ?: 'tb-release')
+            if (ks && ksPw) {
+                storeFile file(ks)
+                storePassword ksPw
+                keyAlias ksAlias
+                keyPassword ksPw
+            }
+        }
     }
 
     buildTypes {
         release {
             minifyEnabled false
+            if (signingConfigs.release.storeFile != null) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 

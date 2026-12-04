@@ -11,3 +11,7 @@ verify_jwt = false
 # Dipanggil dari browser pelanggan tanpa JWT (rate limit & origin dicek di dalam fungsi)
 [functions.cs-chat]
 verify_jwt = false
+
+# Dipanggil dari browser kasir/staf (token staf diverifikasi di dalam fungsi)
+[functions.pos-qris]
+verify_jwt = false

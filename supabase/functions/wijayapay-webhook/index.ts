@@ -75,6 +75,16 @@ Deno.serve(async (req) => {
   const paid = Number.isFinite(rawAmount) && rawAmount > 0 ? rawAmount : null
   const trx = d?.trx_reference ?? d?.trx_id ?? null
 
+  // Invoice QRIS kasir (POS) vs order toko online: beda alur konfirmasi
+  if (refId.startsWith('POS-')) {
+    const { data: posRes, error: posErr } = await db.rpc('pos_confirm_gateway_payment', {
+      p_ref_id: refId, p_paid_amount: paid, p_trx: trx ? String(trx) : null, p_verified: verified,
+    })
+    if (posErr) { console.error('pos confirm error', posErr); return fail(500, 'Gagal memproses') }
+    if (posRes && posRes.ok === false) console.warn('pos confirm ditolak', refId, posRes.message)
+    return ok()
+  }
+
   const { data, error } = await db.rpc('shop_confirm_gateway_payment', {
     p_ref_id: refId, p_paid_amount: paid, p_trx: trx ? String(trx) : null, p_verified: verified,
   })
