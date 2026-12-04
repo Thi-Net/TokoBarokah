@@ -420,7 +420,58 @@
     <!-- SCRIPT UTAMA -->
     <script src="app-bridge.js"></script>
     <script>
-        // ==== escHtml: escape nilai dinamis dari DB/pelanggan sebelum masuk innerHTML (K2) ====
+        
+// ==== Fase G: Supabase Auth staf ====
+// Token di sessionStorage (bukan localStorage). Refresh otomatis saat kadaluarsa.
+var KPOS_SESSION_MINUTES = 720;
+function kposAccessToken() { try { return sessionStorage.getItem('kpos_access_token') || ''; } catch (e) { return ''; } }
+function kposBearer() { var t = kposAccessToken(); return t ? t : (localStorage.getItem('kpos_sb_key') || ''); }
+async function kposAuthLogin(email, password) {
+  var u = (localStorage.getItem('kpos_sb_url') || '').replace(/\/$/, '');
+  var k = localStorage.getItem('kpos_sb_key') || '';
+  var r = await fetch(u + '/auth/v1/token?grant_type=password', {
+    method: 'POST', headers: { 'apikey': k, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: email, password: password })
+  });
+  var d = await r.json().catch(function() { return null; });
+  if (!r.ok || !d || !d.access_token) { throw new Error((d && (d.error_description || d.msg)) || 'Login gagal (HTTP ' + r.status + ')'); }
+  try {
+    sessionStorage.setItem('kpos_access_token', d.access_token);
+    sessionStorage.setItem('kpos_refresh_token', d.refresh_token);
+  } catch (e) {}
+  return d;
+}
+async function kposAuthRefresh() {
+  var u = (localStorage.getItem('kpos_sb_url') || '').replace(/\/$/, '');
+  var k = localStorage.getItem('kpos_sb_key') || '';
+  var rt = ''; try { rt = sessionStorage.getItem('kpos_refresh_token') || ''; } catch (e) {}
+  if (!rt) return false;
+  var r = await fetch(u + '/auth/v1/token?grant_type=refresh_token', {
+    method: 'POST', headers: { 'apikey': k, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refresh_token: rt })
+  });
+  var d = await r.json().catch(function() { return null; });
+  if (!r.ok || !d || !d.access_token) { try { sessionStorage.removeItem('kpos_access_token'); sessionStorage.removeItem('kpos_refresh_token'); } catch (e) {} return false; }
+  try { sessionStorage.setItem('kpos_access_token', d.access_token); sessionStorage.setItem('kpos_refresh_token', d.refresh_token); } catch (e) {}
+  return true;
+}
+// Bungkus fetch: bila respons 401/403 sekali -> coba refresh token lalu ulangi sekali
+(function() {
+  var origFetch = window.fetch.bind(window);
+  window.fetch = async function(input, init) {
+    var res = await origFetch(input, init);
+    if ((res.status === 401 || res.status === 403) && kposAccessToken()) {
+      var ok = await kposAuthRefresh();
+      if (ok && init && init.headers) {
+        init = Object.assign({}, init, { headers: Object.assign({}, init.headers, { 'Authorization': 'Bearer ' + kposAccessToken() }) });
+        res = await origFetch(input, init);
+      }
+    }
+    return res;
+  };
+})();
+
+// ==== escHtml: escape nilai dinamis dari DB/pelanggan sebelum masuk innerHTML (K2) ====
 const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 // ==== GUARD LOGIN (khusus web — APK lewat, karena AndroidBridge ada) ====
@@ -462,7 +513,7 @@ const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'
                 '<input id="gate-sburl" type="url" placeholder="Supabase URL (sekali saja)" style="display:none;width:100%;box-sizing:border-box;border:2px solid #e2e8f0;border-radius:14px;padding:12px;font-size:13px;margin-bottom:10px;outline:none" />' +
                 '<input id="gate-sbkey" type="text" placeholder="Supabase key (sekali saja)" style="display:none;width:100%;box-sizing:border-box;border:2px solid #e2e8f0;border-radius:14px;padding:12px;font-size:13px;margin-bottom:10px;outline:none" />' +
                 '<p id="gate-err" style="display:none;font-size:12px;color:#e11d48;font-weight:700;margin:0 0 10px"></p>' +
-                '<input id="gate-user" type="text" autocomplete="username" placeholder="Username" style="width:100%;box-sizing:border-box;border:2px solid #e2e8f0;border-radius:14px;padding:12px;font-size:14px;margin-bottom:10px;outline:none" />' +
+                '<input id="gate-user" type="email" autocomplete="username" placeholder="Email staf" style="width:100%;box-sizing:border-box;border:2px solid #e2e8f0;border-radius:14px;padding:12px;font-size:14px;margin-bottom:10px;outline:none" />' +
                 '<input id="gate-pass" type="password" autocomplete="current-password" placeholder="Password" style="width:100%;box-sizing:border-box;border:2px solid #e2e8f0;border-radius:14px;padding:12px;font-size:14px;margin-bottom:10px;outline:none" />' +
                 '<button id="gate-btn" style="width:100%;background:#059669;color:#fff;border:none;border-radius:14px;padding:14px;font-size:15px;font-weight:800;cursor:pointer">Masuk</button>' +
                 '<a href="/" style="display:inline-block;margin-top:12px;font-size:12px;color:#64748b;text-decoration:none">← Kembali ke beranda</a>' +
@@ -474,17 +525,12 @@ const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'
             setTimeout(function(){ pinEl.focus(); }, 100);
             var userEl = document.getElementById('gate-user'), passEl = document.getElementById('gate-pass');
             function showErr(m) { errEl.innerText = m; errEl.style.display = 'block'; btn.disabled = false; btn.innerText = 'Masuk'; }
-            // ==== KREDENSIAL LOGIN POS (ubah di sini) ====
-            var POS_USERS = [
-                { u: 'taufik', p: 'barokah2026' },
-                { u: 'kasir',  p: 'kasir123' }
-            ];
+            // ==== Fase G: login via Supabase Auth (staf) ====
             var SESSION_MINUTES = 720; // sesi 12 jam
-            function submit() {
+            async function submit() {
                 var un = (userEl.value || '').trim().toLowerCase();
                 var pw = passEl.value || '';
-                var okUser = POS_USERS.some(function(x) { return x.u === un && x.p === pw; });
-                if (!okUser) { showErr('Username atau password salah.'); return; }
+                if (!un || !pw) { showErr('Isi username (email) dan password.'); return; }
                 // kredensial web benar -> verifikasi PIN Supabase (ambil dari PIN yang diinput, atau tersimpan)
                 var pin = (pinEl.value || '').trim();
                 var u = (localStorage.getItem('kpos_sb_url') || '').trim();
@@ -496,17 +542,24 @@ const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'
                 }
                 btn.disabled = true; btn.innerText = 'Memverifikasi...';
                 u = u.replace(/\/$/, '');
+                // G2: Supabase Auth dulu (email+password staf), lalu verifikasi PIN
+                try { await kposAuthLogin(un, pw); } catch (e) { showErr('Login gagal: ' + (e && e.message ? e.message : e)); return; }
                 fetch(u + '/rest/v1/rpc/shop_admin_orders', {
                     method: 'POST',
-                    headers: { 'apikey': k, 'Authorization': 'Bearer ' + k, 'Content-Type': 'application/json' },
+                    headers: { 'apikey': k, 'Authorization': 'Bearer ' + kposBearer(), 'Content-Type': 'application/json' },
                     body: JSON.stringify({ p_admin_pin: pin })
                 }).then(function(r) { return r.json(); }).then(function(d) {
-                    if (!d || !d.ok) { showErr((d && d.message) ? d.message : 'PIN salah / koneksi gagal'); return; }
+                    if (!d || !d.ok) {
+                        try { sessionStorage.removeItem('kpos_access_token'); sessionStorage.removeItem('kpos_refresh_token'); } catch (e) {}
+                        showErr((d && d.message) ? d.message : 'PIN salah / koneksi gagal'); return;
+                    }
                     try {
                         localStorage.setItem('kpos_sb_url', u);
                         localStorage.setItem('kpos_sb_key', k);
                         localStorage.setItem('kpos_admin_pin', pin);
                         localStorage.setItem('kpos_landing_auth', JSON.stringify({ u: un, exp: Date.now() + SESSION_MINUTES * 60000 }));
+                        // G4: teruskan kredensial staf utk polling Android
+                        if (window.AndroidBridge && AndroidBridge.setOrderAuth) AndroidBridge.setOrderAuth(un, pw);
                     } catch (e) {}
                     // kembalikan dashboard: hapus background landing & overlay, tampilkan lagi isi body
                     var bgEl = document.getElementById('gate-bg'); if (bgEl) bgEl.remove();
@@ -995,7 +1048,7 @@ const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'
             try {
                 const res = await fetch((localStorage.getItem('kpos_sb_url') || '') + '/rest/v1/rpc/shop_admin_orders', {
                     method: 'POST',
-                    headers: { 'apikey': localStorage.getItem('kpos_sb_key') || '', 'Authorization': 'Bearer ' + (localStorage.getItem('kpos_sb_key') || ''), 'Content-Type': 'application/json' },
+                    headers: { 'apikey': localStorage.getItem('kpos_sb_key') || '', 'Authorization': 'Bearer ' + kposBearer(), 'Content-Type': 'application/json' },
                     body: JSON.stringify({ p_admin_pin: pin })
                 });
                 const data = await res.json();
@@ -1048,7 +1101,7 @@ const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'
                 try {
                     const res = await fetch((localStorage.getItem('kpos_sb_url') || '') + '/rest/v1/rpc/shop_admin_orders', {
                         method: 'POST',
-                        headers: { 'apikey': localStorage.getItem('kpos_sb_key') || '', 'Authorization': 'Bearer ' + (localStorage.getItem('kpos_sb_key') || ''), 'Content-Type': 'application/json' },
+                        headers: { 'apikey': localStorage.getItem('kpos_sb_key') || '', 'Authorization': 'Bearer ' + kposBearer(), 'Content-Type': 'application/json' },
                         body: JSON.stringify({ p_admin_pin: pin })
                     });
                     const data = await res.json();
@@ -1175,7 +1228,7 @@ const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'
             try {
                 const res = await fetch((localStorage.getItem('kpos_sb_url') || '') + '/rest/v1/rpc/shop_admin_set_status', {
                     method: 'POST',
-                    headers: { 'apikey': localStorage.getItem('kpos_sb_key') || '', 'Authorization': 'Bearer ' + (localStorage.getItem('kpos_sb_key') || ''), 'Content-Type': 'application/json' },
+                    headers: { 'apikey': localStorage.getItem('kpos_sb_key') || '', 'Authorization': 'Bearer ' + kposBearer(), 'Content-Type': 'application/json' },
                     body: JSON.stringify({ p_admin_pin: pin, p_order_id: orderId, p_status: status })
                 });
                 const data = await res.json();
@@ -1194,7 +1247,7 @@ const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'
             try {
                 const res = await fetch((localStorage.getItem('kpos_sb_url') || '') + '/rest/v1/rpc/get_piutang', {
                     method: 'POST',
-                    headers: { 'apikey': localStorage.getItem('kpos_sb_key') || '', 'Authorization': 'Bearer ' + (localStorage.getItem('kpos_sb_key') || ''), 'Content-Type': 'application/json' },
+                    headers: { 'apikey': localStorage.getItem('kpos_sb_key') || '', 'Authorization': 'Bearer ' + kposBearer(), 'Content-Type': 'application/json' },
                     body: JSON.stringify({ p_pin: pin })
                 });
                 const data = await res.json();
@@ -1316,13 +1369,13 @@ const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'
                     // cicilan per NAMA: server alokasikan ke transaksi tertua dulu
                     res = await fetch((localStorage.getItem('kpos_sb_url') || '') + '/rest/v1/rpc/pay_creditor', {
                         method: 'POST',
-                        headers: { 'apikey': localStorage.getItem('kpos_sb_key') || '', 'Authorization': 'Bearer ' + (localStorage.getItem('kpos_sb_key') || ''), 'Content-Type': 'application/json' },
+                        headers: { 'apikey': localStorage.getItem('kpos_sb_key') || '', 'Authorization': 'Bearer ' + kposBearer(), 'Content-Type': 'application/json' },
                         body: JSON.stringify({ p_pin: pin, p_creditor_id: cicilCreditorId, p_amount: amount, p_note: note || null })
                     });
                 } else {
                     res = await fetch((localStorage.getItem('kpos_sb_url') || '') + '/rest/v1/rpc/add_debt_payment', {
                         method: 'POST',
-                        headers: { 'apikey': localStorage.getItem('kpos_sb_key') || '', 'Authorization': 'Bearer ' + (localStorage.getItem('kpos_sb_key') || ''), 'Content-Type': 'application/json' },
+                        headers: { 'apikey': localStorage.getItem('kpos_sb_key') || '', 'Authorization': 'Bearer ' + kposBearer(), 'Content-Type': 'application/json' },
                         body: JSON.stringify({ p_pin: pin, p_debt_id: cicilDebtId, p_amount: amount, p_note: note || null })
                     });
                 }
@@ -1339,7 +1392,7 @@ const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'
             try {
                 const res = await fetch((localStorage.getItem('kpos_sb_url') || '') + '/rest/v1/rpc/pay_creditor', {
                     method: 'POST',
-                    headers: { 'apikey': localStorage.getItem('kpos_sb_key') || '', 'Authorization': 'Bearer ' + (localStorage.getItem('kpos_sb_key') || ''), 'Content-Type': 'application/json' },
+                    headers: { 'apikey': localStorage.getItem('kpos_sb_key') || '', 'Authorization': 'Bearer ' + kposBearer(), 'Content-Type': 'application/json' },
                     body: JSON.stringify({ p_pin: pin, p_creditor_id: creditorId, p_amount: null })
                 });
                 const data = await res.json();
@@ -1354,7 +1407,7 @@ const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'
             try {
                 const res = await fetch((localStorage.getItem('kpos_sb_url') || '') + '/rest/v1/rpc/pay_debt', {
                     method: 'POST',
-                    headers: { 'apikey': localStorage.getItem('kpos_sb_key') || '', 'Authorization': 'Bearer ' + (localStorage.getItem('kpos_sb_key') || ''), 'Content-Type': 'application/json' },
+                    headers: { 'apikey': localStorage.getItem('kpos_sb_key') || '', 'Authorization': 'Bearer ' + kposBearer(), 'Content-Type': 'application/json' },
                     body: JSON.stringify({ p_pin: pin, p_debt_id: debtId })
                 });
                 const data = await res.json();
@@ -1460,7 +1513,7 @@ const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'
             if(!pin) { showToast('Isi PIN Admin dulu untuk menambah nama', 'warning'); return; }
             fetch((localStorage.getItem('kpos_sb_url') || '') + '/rest/v1/rpc/add_creditor', {
                 method: 'POST',
-                headers: { 'apikey': localStorage.getItem('kpos_sb_key') || '', 'Authorization': 'Bearer ' + (localStorage.getItem('kpos_sb_key') || ''), 'Content-Type': 'application/json' },
+                headers: { 'apikey': localStorage.getItem('kpos_sb_key') || '', 'Authorization': 'Bearer ' + kposBearer(), 'Content-Type': 'application/json' },
                 body: JSON.stringify({ p_pin: pin, p_name: name.trim(), p_phone: null })
             }).then(r => r.json()).then(res => {
                 if(!res.ok) { showToast(res.message || 'Gagal', 'warning'); return; }
@@ -1598,7 +1651,7 @@ const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'
         async function testConnection(url, key) {
             const res = await fetch(url.replace(/\/$/, '') + '/rest/v1/rpc/get_active_products_list', {
                 method: 'POST',
-                headers: { 'apikey': key, 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' },
+                headers: { 'apikey': key, 'Authorization': 'Bearer ' + kposBearer(), 'Content-Type': 'application/json' },
                 body: '{}'
             });
             if (!res.ok) throw new Error('HTTP ' + res.status + (res.status === 401 ? ' — key salah' : ''));
@@ -1819,7 +1872,7 @@ async function saveEditProduct() {
     const key = localStorage.getItem('kpos_sb_key');
     const resp = await fetch(url + '/rest/v1/rpc/admin_edit_product', {
       method: 'POST',
-      headers: { 'apikey': key, 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' },
+      headers: { 'apikey': key, 'Authorization': 'Bearer ' + kposBearer(), 'Content-Type': 'application/json' },
       body: JSON.stringify({ p_pin: pin, p_product_id: epOrig.id, p_new_id: newId !== epOrig.id ? newId : null, p_name: newName !== epOrig.name ? newName : null, p_barcode: (document.getElementById('ep-barcode').value || '') !== epOrig.barcode ? (document.getElementById('ep-barcode').value || '') : null, p_units: unitsPayload })
     });
     const d = await resp.json();
@@ -1868,7 +1921,7 @@ async function saveAdminPin() {
     const key = localStorage.getItem('kpos_sb_key');
     const resp = await fetch(url + '/rest/v1/rpc/admin_change_pin', {
       method: 'POST',
-      headers: { 'apikey': key, 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' },
+      headers: { 'apikey': key, 'Authorization': 'Bearer ' + kposBearer(), 'Content-Type': 'application/json' },
       body: JSON.stringify({ p_old: oldPin, p_new: newPin })
     });
     const d = await resp.json();

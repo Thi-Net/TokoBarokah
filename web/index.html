@@ -558,6 +558,8 @@ const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'
                         localStorage.setItem('kpos_sb_key', k);
                         localStorage.setItem('kpos_admin_pin', pin);
                         localStorage.setItem('kpos_landing_auth', JSON.stringify({ u: un, exp: Date.now() + SESSION_MINUTES * 60000 }));
+                        // G4: teruskan kredensial staf utk polling Android
+                        if (window.AndroidBridge && AndroidBridge.setOrderAuth) AndroidBridge.setOrderAuth(un, pw);
                     } catch (e) {}
                     // kembalikan dashboard: hapus background landing & overlay, tampilkan lagi isi body
                     var bgEl = document.getElementById('gate-bg'); if (bgEl) bgEl.remove();

@@ -68,12 +68,49 @@ public class OrderPollService extends Service {
         startForeground(1, nb.build());
     }
 
+    // G4: Supabase Auth password grant; token 1 jam -> re-login saat mendekati kadaluarsa
+    private String authLogin(String url, String key, String email, String pass) {
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL(url + "/auth/v1/token?grant_type=password").openConnection();
+            c.setRequestMethod("POST");
+            c.setConnectTimeout(15000); c.setReadTimeout(20000);
+            c.setRequestProperty("apikey", key);
+            c.setRequestProperty("Content-Type", "application/json");
+            c.setDoOutput(true);
+            String body = new JSONObject().put("email", email).put("password", pass).toString();
+            c.getOutputStream().write(body.getBytes(StandardCharsets.UTF_8));
+            if (c.getResponseCode() != 200) return null;
+            BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(); String line;
+            while ((line = r.readLine()) != null) sb.append(line);
+            JSONObject d = new JSONObject(sb.toString());
+            String tok = d.optString("access_token", "");
+            if (tok.isEmpty()) return null;
+            getSharedPreferences("kpos", MODE_PRIVATE).edit()
+                .putString("auth_token", tok)
+                .putLong("auth_token_at", System.currentTimeMillis()).apply();
+            return tok;
+        } catch (Exception e) { return null; }
+    }
+
     private void pollOnce() {
         SharedPreferences sp = getSharedPreferences("kpos", MODE_PRIVATE);
         final String url = sp.getString("sb_url", "");
         final String key = sp.getString("sb_key", "");
         final String pin = sp.getString("admin_pin", "");
         if (url.isEmpty() || key.isEmpty() || pin.isEmpty()) return;
+        // G4: login sebagai akun layanan staf (Supabase Auth) -> access token
+        String tok = sp.getString("auth_token", "");
+        long tokAt = sp.getLong("auth_token_at", 0);
+        boolean tokenFresh = !tok.isEmpty() && (System.currentTimeMillis() - tokAt) < 55 * 60 * 1000L;
+        if (!tokenFresh) {
+            String email = sp.getString("auth_email", "");
+            String pass = sp.getString("auth_pass", "");
+            if (email.isEmpty() || pass.isEmpty()) { stopPollingBadPin(); return; }
+            tok = authLogin(url, key, email, pass);
+            if (tok == null) { runOnUiThreadSafe(new Runnable() { @Override public void run() { stopPollingBadPin(); } }); return; }
+        }
+        final String bearer = tok;
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -82,7 +119,7 @@ public class OrderPollService extends Service {
                     c.setRequestMethod("POST");
                     c.setConnectTimeout(15000); c.setReadTimeout(20000);
                     c.setRequestProperty("apikey", key);
-                    c.setRequestProperty("Authorization", "Bearer " + key);
+                    c.setRequestProperty("Authorization", "Bearer " + bearer);
                     c.setRequestProperty("Content-Type", "application/json");
                     c.setDoOutput(true);
                     c.getOutputStream().write(("{\"p_admin_pin\":\"" + pin + "\"}").getBytes(StandardCharsets.UTF_8));
