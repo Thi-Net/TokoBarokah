@@ -1554,9 +1554,9 @@ const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'
             if(method === 'bon' && !creditorId) { showToast('Pilih nama yg utang dulu (atau tambah baru)', 'warning'); return; }
             const pin = (document.getElementById('co-pin').value || '').trim() || localStorage.getItem('kpos_admin_pin') || '';
             if(method === 'bon' && !pin) { showToast('Isi PIN Admin untuk pembayaran bon', 'warning'); return; }
-            if(method === 'qris') { startPosQris(pin || localStorage.getItem('kpos_admin_pin') || '', coNote); return; }
             const coNote = (document.getElementById('co-note').value || '').trim() || null;
             const btn = document.getElementById('btn-co-confirm');
+            if(method === 'qris') { btn.disabled = true; btn.innerText = 'Membuat QR…'; startPosQris(pin || localStorage.getItem('kpos_admin_pin') || '', coNote, btn); return; }
             btn.disabled = true; btn.innerText = 'Memproses...';
             closeCheckoutModal();
             google.script.run.withSuccessHandler(res => {
@@ -1569,20 +1569,22 @@ const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'
 
         // ===== QRIS POS (invoice dinamis Wijayapay) =====
         var posQrisTimer = null;
-        function startPosQris(pin, note) {
-            if(!window.__kposConnected) { showToast('Hubungkan Supabase dulu', 'warning'); return; }
+        function startPosQris(pin, note, btn) {
+            function resetBtn() { if(btn) { btn.disabled = false; btn.innerText = 'Konfirmasi Bayar'; } }
+            if(!window.__kposConnected) { showToast('Hubungkan Supabase dulu', 'warning'); resetBtn(); return; }
             var auth = kposAccessToken();
-            if(!auth) { showToast('Sesi staf berakhir — login ulang', 'warning'); return; }
+            if(!auth) { showToast('Sesi staf berakhir — login ulang', 'warning'); resetBtn(); return; }
             var items = cartItems.map(function(it){ return { productId: it.productId, unitName: it.unitName, qty: it.qty }; });
             fetch((localStorage.getItem('kpos_sb_url') || '') + '/functions/v1/pos-qris', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + auth },
                 body: JSON.stringify({ pin: pin, items: items, note: note })
             }).then(function(r){ return r.json(); }).then(function(res){
-                if(!res || !res.ok) { showToast((res && res.message) || 'Gagal membuat QRIS', 'error'); return; }
+                if(!res || !res.ok) { showToast((res && res.message) || 'Gagal membuat QRIS', 'error'); resetBtn(); return; }
+                resetBtn();
                 showQrisModal(res);
                 pollPosQris(res.ref);
-            }).catch(function(e){ showToast('Gagal: ' + e.message, 'error'); });
+            }).catch(function(e){ showToast('Gagal: ' + e.message, 'error'); resetBtn(); });
         }
         function showQrisModal(inv) {
             var html = '<div style="text-align:center">'
