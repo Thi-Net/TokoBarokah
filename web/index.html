@@ -420,7 +420,10 @@
     <!-- SCRIPT UTAMA -->
     <script src="app-bridge.js"></script>
     <script>
-        // ==== GUARD LOGIN (khusus web — APK lewat, karena AndroidBridge ada) ====
+        // ==== escHtml: escape nilai dinamis dari DB/pelanggan sebelum masuk innerHTML (K2) ====
+const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// ==== GUARD LOGIN (khusus web — APK lewat, karena AndroidBridge ada) ====
                 function posLogout() {
             if (!confirm('Keluar dari POS? Sesi login akan dihapus.')) return;
             localStorage.removeItem('kpos_landing_auth');
@@ -843,7 +846,7 @@
             document.getElementById('inv-safe').innerText = res.inventoryHealth.safe;
             document.getElementById('inv-low').innerText = res.inventoryHealth.low;
             document.getElementById('inv-critical').innerText = res.inventoryHealth.critical;
-            document.getElementById('low-stock-container').innerHTML = res.inventoryHealth.items.length > 0 ? res.inventoryHealth.items.map(it => `<div class="flex justify-between p-2 bg-slate-50 rounded-xl text-xs"><span class="font-bold">${it.name}</span><span class="px-2 py-0.5 bg-rose-100 text-rose-700 font-bold rounded text-[10px]">Stok: ${it.stock}</span></div>`).join('') : `<div class="p-3 bg-emerald-50 text-emerald-700 rounded-xl text-xs text-center font-bold">Stok aman!</div>`;
+            document.getElementById('low-stock-container').innerHTML = res.inventoryHealth.items.length > 0 ? res.inventoryHealth.items.map(it => `<div class="flex justify-between p-2 bg-slate-50 rounded-xl text-xs"><span class="font-bold">${escHtml(it.name)}</span><span class="px-2 py-0.5 bg-rose-100 text-rose-700 font-bold rounded text-[10px]">Stok: ${it.stock}</span></div>`).join('') : `<div class="p-3 bg-emerald-50 text-emerald-700 rounded-xl text-xs text-center font-bold">Stok aman!</div>`;
 
             if (!res.chart || !res.chart.labels) return;
             if(salesChartInstance) salesChartInstance.destroy();
@@ -860,7 +863,7 @@
             if(filtered.length > 0) {
                 dropdown.innerHTML = filtered.map(p => `
                     <div onclick="selectUniversalProduct('${p.id}', '${p.name.replace(/'/g, "\\'")}', '${type}')" class="px-4 py-2.5 hover:bg-blue-50 cursor-pointer text-sm font-medium border-b flex justify-between">
-                        <span>${p.name}${p.barcode ? ` <span class="text-[10px] text-slate-400 ml-1">${p.barcode}</span>` : ''}</span><span class="text-xs text-slate-400">Stok: ${p.stock}</span>
+                        <span>${escHtml(p.name)}${p.barcode ? ` <span class="text-[10px] text-slate-400 ml-1">${p.barcode}</span>` : ''}</span><span class="text-xs text-slate-400">Stok: ${p.stock}</span>
                     </div>
                 `).join('');
                 dropdown.classList.remove('hidden');
@@ -1035,6 +1038,7 @@
             } catch (e) {}
         }
         let ordersPollTimer = null;
+        let ordersPollFails = 0;
         function startOrdersPolling() {
             if (ordersPollTimer) return;
             ordersPollTimer = setInterval(async function() {
@@ -1049,9 +1053,18 @@
                     });
                     const data = await res.json();
                     if (data.ok) {
+                        ordersPollFails = 0;
                         lastOrdersData = data;
                         renderShopOrders(data);
                         checkNewOrders(data);
+                    } else {
+                        // D2/N1: PIN basi -> hentikan polling, jangan menembak server tiap 30 dtk
+                        ordersPollFails++;
+                        if (ordersPollFails >= 3) {
+                            clearInterval(ordersPollTimer); ordersPollTimer = null;
+                            try { localStorage.removeItem('kpos_admin_pin'); } catch (e) {}
+                            showToast('PIN berubah — masuk ulang untuk melanjutkan notifikasi pesanan.', 'warning');
+                        }
                     }
                 } catch (e) {}
             }, 30000);
@@ -1072,19 +1085,19 @@
                 }).join('');
                 const stLabel = SHOP_STATUS_LABEL[o.status] || o.status;
                 const ful = o.fulfillment === 'delivery'
-                  ? '<span class="font-bold text-cyan-700">🛵 DIKIRIM</span> ' + (o.delivery_slot || '') + ' · ' + (o.delivery_date || '') + ' — ' + (o.address || '') + (o.location_lat ? ' <a class="text-blue-600 underline" target="_blank" href="https://maps.google.com/?q=' + o.location_lat + ',' + o.location_lng + '">📍 lokasi</a>' : '')
+                  ? '<span class="font-bold text-cyan-700">🛵 DIKIRIM</span> ' + escHtml(o.delivery_slot || '') + ' · ' + escHtml(o.delivery_date || '') + ' — ' + escHtml(o.address || '') + (o.location_lat ? ' <a class="text-blue-600 underline" target="_blank" href="https://maps.google.com/?q=' + o.location_lat + ',' + o.location_lng + '">📍 lokasi</a>' : '')
                   : '<span class="font-bold text-emerald-700">🏪 AMBIL DI TOKO</span>';
                 const prods = (lastCatalogCache || []);
                 const detail = oi.map(i => {
                   const prod = prods.find(p => p.id === i.product_id);
-                  return '<tr class="border-t border-slate-100"><td class="py-1.5 pr-2">' + (prod ? prod.name : i.product_id) + '</td><td class="py-1.5 pr-2 text-slate-500">' + (i.unit_name || '-') + '</td><td class="py-1.5 pr-2 text-right">' + i.qty + '</td><td class="py-1.5 text-right">' + Number(i.price_snapshot).toLocaleString('id-ID') + '</td><td class="py-1.5 text-right font-bold">' + Number(i.subtotal).toLocaleString('id-ID') + '</td></tr>';
+                  return '<tr class="border-t border-slate-100"><td class="py-1.5 pr-2">' + escHtml(prod ? prod.name : i.product_id) + '</td><td class="py-1.5 pr-2 text-slate-500">' + (i.unit_name || '-') + '</td><td class="py-1.5 pr-2 text-right">' + i.qty + '</td><td class="py-1.5 text-right">' + Number(i.price_snapshot).toLocaleString('id-ID') + '</td><td class="py-1.5 text-right font-bold">' + Number(i.subtotal).toLocaleString('id-ID') + '</td></tr>';
                 }).join('');
                 return `<div class="border rounded-xl p-3">
                     <div class="flex justify-between items-center flex-wrap gap-2">
                         <b class="text-sm">${o.id}</b>
                         <span class="text-xs font-bold px-2 py-1 rounded bg-slate-100">${stLabel}</span>
                     </div>
-                    <p class="text-xs text-slate-500 mt-1">Pelanggan: ${cust.name || o.customer_id} (${cust.phone || '-'}) • ${new Date(o.created_at).toLocaleString('id-ID')}</p>
+                    <p class="text-xs text-slate-500 mt-1">Pelanggan: ${escHtml(cust.name || o.customer_id)} (${escHtml(cust.phone || '-')}) • ${new Date(o.created_at).toLocaleString('id-ID')}</p>
                     <p class="text-xs mt-1">${ful}</p>
                     <div class="flex justify-between items-center mt-2 flex-wrap gap-2">
                         <b class="text-emerald-700">Rp ${Number(o.total).toLocaleString('id-ID')}</b>
@@ -1099,7 +1112,7 @@
                             <thead><tr class="text-slate-400 text-left"><th class="pr-2 font-bold">Produk</th><th class="pr-2 font-bold">Satuan</th><th class="pr-2 text-right font-bold">Qty</th><th class="text-right font-bold pr-2">Harga</th><th class="text-right font-bold">Subtotal</th></tr></thead>
                             <tbody>${detail}</tbody>
                         </table>
-                        ${o.note ? '<p class="text-xs text-slate-500 mt-2"><b>Catatan:</b> ' + o.note + '</p>' : ''}
+                        ${o.note ? '<p class="text-xs text-slate-500 mt-2"><b>Catatan:</b> ' + escHtml(o.note) + '</p>' : ''}
                         ${o.payment_method ? '<p class="text-xs text-slate-500 mt-1"><b>Metode bayar:</b> ' + o.payment_method.toUpperCase() + '</p>' : ''}
                     </div>
                 </div>`;
@@ -1114,18 +1127,18 @@
             const prods = lastCatalogCache || [];
             const rows = items.map(i => {
                 const prod = prods.find(p => p.id === i.product_id);
-                return '<tr><td class="py-1 pr-2">' + (prod ? prod.name : i.product_id) + '</td><td class="py-1 pr-2 text-slate-500">' + (i.unit_name || '-') + '</td><td class="py-1 pr-2 text-right">' + i.qty + '</td><td class="py-1 text-right font-bold">' + Number(i.subtotal).toLocaleString('id-ID') + '</td></tr>';
+                return '<tr><td class="py-1 pr-2">' + escHtml(prod ? prod.name : i.product_id) + '</td><td class="py-1 pr-2 text-slate-500">' + escHtml(i.unit_name || '-') + '</td><td class="py-1 pr-2 text-right">' + i.qty + '</td><td class="py-1 text-right font-bold">' + Number(i.subtotal).toLocaleString('id-ID') + '</td></tr>';
             }).join('');
             const ful = o.fulfillment === 'delivery'
-              ? '🛵 Dikirim ke: ' + (o.address || '-') + ' · ' + (o.delivery_slot || '') + ' ' + (o.delivery_date || '')
+              ? '🛵 Dikirim ke: ' + escHtml(o.address || '-') + ' · ' + escHtml(o.delivery_slot || '') + ' ' + escHtml(o.delivery_date || '')
               : '🏪 Diambil di toko';
             const codNote = o.payment_method === 'cod' ? '<p class="text-xs text-amber-700 font-bold mt-2">⚠ COD: konfirmasi ini juga mencatat penjualan &amp; mengurangi stok.</p>' : '';
             const html = '<div class="text-left text-sm space-y-2">' +
-              '<p><b>' + o.id + '</b> • ' + (cust.name || o.customer_id) + ' (' + (cust.phone || '-') + ')</p>' +
+              '<p><b>' + escHtml(o.id) + '</b> • ' + escHtml(cust.name || o.customer_id) + ' (' + escHtml(cust.phone || '-') + ')</p>' +
               '<p class="text-xs text-slate-500">' + ful + '</p>' +
               '<table class="w-full text-xs mt-2"><tbody>' + rows + '</tbody></table>' +
               '<div class="flex justify-between font-bold border-t pt-2 mt-2"><span>Total</span><span class="text-emerald-700">Rp ' + Number(o.total).toLocaleString('id-ID') + '</span></div>' +
-              (o.note ? '<p class="text-xs text-slate-500"><b>Catatan:</b> ' + o.note + '</p>' : '') +
+              (o.note ? '<p class="text-xs text-slate-500"><b>Catatan:</b> ' + escHtml(o.note) + '</p>' : '') +
               codNote +
               '<p class="text-xs text-slate-500 pt-1">Tandai pesanan ini SELESAI? Tindakan ini tidak bisa dibatalkan.</p>' +
               '</div>';
@@ -1219,7 +1232,7 @@
                 return `<div class="p-3 rounded-xl border space-y-2 ${g.openCount > 0 ? 'bg-amber-50 border-amber-200' : 'bg-slate-50 border-slate-200'}">
                     <div class="flex justify-between items-center gap-2 cursor-pointer select-none" onclick="toggleDebtDetail('${g.creditorId}')">
                         <div class="min-w-0">
-                            <p class="font-bold text-sm text-slate-800 truncate"><i class="fa-solid fa-user text-slate-400 text-xs mr-1"></i>${g.creditorName} ${g.openCount > 0 ? '<span class="text-[10px] px-2 py-0.5 bg-amber-200 text-amber-800 rounded font-bold">' + g.openCount + ' BON BELUM BAYAR</span>' : '<span class="text-[10px] px-2 py-0.5 bg-emerald-200 text-emerald-800 rounded font-bold">SEMUA LUNAS</span>'}</p>
+                            <p class="font-bold text-sm text-slate-800 truncate"><i class="fa-solid fa-user text-slate-400 text-xs mr-1"></i>${escHtml(g.creditorName)} ${g.openCount > 0 ? '<span class="text-[10px] px-2 py-0.5 bg-amber-200 text-amber-800 rounded font-bold">' + g.openCount + ' BON BELUM BAYAR</span>' : '<span class="text-[10px] px-2 py-0.5 bg-emerald-200 text-emerald-800 rounded font-bold">SEMUA LUNAS</span>'}</p>
                             <p class="text-xs text-slate-500">${g.list.length} transaksi${g.paidSum > 0 ? ' • sudah dibayar Rp' + Number(g.paidSum).toLocaleString('id-ID') : ''}</p>
                         </div>
                         <div class="text-right shrink-0 flex items-center gap-2">
@@ -1257,7 +1270,7 @@
                     const open = d.status === 'open';
                     const dt = d.createdAt ? new Date(d.createdAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
                     const paid = Number(d.paid || 0), remaining = Number(d.remaining !== undefined ? d.remaining : (open ? d.amount - paid : 0));
-                    const items = (d.items || []).map(it => `<div class="flex justify-between text-[11px] text-slate-600 pl-2 border-l-2 border-slate-300"><span>${it.name} — ${Number(it.qty).toLocaleString('id-ID')} ${it.unit} × Rp${Number(it.price).toLocaleString('id-ID')}</span><span class="font-bold">Rp${Number(it.total).toLocaleString('id-ID')}</span></div>`).join('');
+                    const items = (d.items || []).map(it => `<div class="flex justify-between text-[11px] text-slate-600 pl-2 border-l-2 border-slate-300"><span>${escHtml(it.name)} — ${Number(it.qty).toLocaleString('id-ID')} ${it.unit} × Rp${Number(it.price).toLocaleString('id-ID')}</span><span class="font-bold">Rp${Number(it.total).toLocaleString('id-ID')}</span></div>`).join('');
                     const payHist = (d.payments || []).map(p => `<div class="flex justify-between text-[11px] text-slate-500 pl-2 border-l-2 border-emerald-200"><span>${p.createdAt ? new Date(p.createdAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }) : ''}${p.note ? ' • ' + p.note : ''}</span><span class="font-bold text-emerald-700">Rp${Number(p.amount || 0).toLocaleString('id-ID')}</span></div>`).join('');
                     return `<div class="p-2.5 rounded-lg border space-y-2 bg-white border-slate-200">
                         <div class="flex justify-between items-center gap-2">
@@ -1435,7 +1448,7 @@
             google.script.run.withSuccessHandler(list => {
                 if(!Array.isArray(list)) list = [];
                 sel.innerHTML = list.length
-                    ? list.map(c => `<option value="${c.id}">${c.name}</option>`).join('')
+                    ? list.map(c => `<option value="${escHtml(c.id)}">${escHtml(c.name)}</option>`).join('')
                     : '<option value="">— belum ada nama, tambah dulu —</option>';
             }).withFailureHandler(() => { sel.innerHTML = '<option value="">— gagal memuat nama —</option>'; }).getCreditors();
         }
@@ -1496,7 +1509,7 @@
             const container = document.getElementById('product-list-container');
             container.innerHTML = prods.map((p, idx) => `
                 <div class="p-4 bg-slate-50 rounded-xl border space-y-2">
-                    <div class="flex justify-between items-center"><span class="font-bold text-slate-800">${p.name} ${p.imageUrl ? '<span class="ml-1 text-[10px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-bold" title="Sudah ada foto"><i class="fa-solid fa-image"></i> Foto</span>' : '<span class="ml-1 text-[10px] bg-slate-100 text-slate-400 px-1.5 py-0.5 rounded font-bold" title="Belum ada foto"><i class="fa-regular fa-image"></i> Tanpa Foto</span>'} <span class="text-slate-400 font-medium ml-2">(${p.id})</span>${p.barcode ? `<span class="ml-2 text-[10px] bg-blue-100 text-blue-700 px-2 py-0.5 rounded font-bold"><i class="fa-solid fa-barcode mr-1"></i>${p.barcode}</span>` : ''}</span><span class="flex items-center gap-2"><span class="text-xs font-bold text-slate-600 bg-slate-200 px-2 py-0.5 rounded">Stok: ${p.stock} ${p.baseUnit}</span><button onclick="openEditProduct('${p.id}')" title="Edit produk" class="text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg px-2.5 py-1.5 transition"><i class="fa-solid fa-pencil"></i></button><button onclick="openPhotoUpload('${p.id}', '${p.name.replace(/'/g, "\\'")}')" title="Upload foto produk" class="text-emerald-600 hover:text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-lg px-2.5 py-1.5 transition"><i class="fa-solid fa-camera"></i></button><button onclick="deleteProduct('${p.id}', '${p.name.replace(/'/g, "\\'")}')" title="Hapus produk" class="text-rose-500 hover:text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg px-2.5 py-1.5 transition"><i class="fa-solid fa-trash-can"></i></button></span></div>
+                    <div class="flex justify-between items-center"><span class="font-bold text-slate-800">${escHtml(p.name)} ${p.imageUrl ? '<span class="ml-1 text-[10px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-bold" title="Sudah ada foto"><i class="fa-solid fa-image"></i> Foto</span>' : '<span class="ml-1 text-[10px] bg-slate-100 text-slate-400 px-1.5 py-0.5 rounded font-bold" title="Belum ada foto"><i class="fa-regular fa-image"></i> Tanpa Foto</span>'} <span class="text-slate-400 font-medium ml-2">(${p.id})</span>${p.barcode ? `<span class="ml-2 text-[10px] bg-blue-100 text-blue-700 px-2 py-0.5 rounded font-bold"><i class="fa-solid fa-barcode mr-1"></i>${p.barcode}</span>` : ''}</span><span class="flex items-center gap-2"><span class="text-xs font-bold text-slate-600 bg-slate-200 px-2 py-0.5 rounded">Stok: ${p.stock} ${p.baseUnit}</span><button onclick="openEditProduct('${p.id}')" title="Edit produk" class="text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg px-2.5 py-1.5 transition"><i class="fa-solid fa-pencil"></i></button><button onclick="openPhotoUpload('${p.id}', '${p.name.replace(/'/g, "\\'")}')" title="Upload foto produk" class="text-emerald-600 hover:text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-lg px-2.5 py-1.5 transition"><i class="fa-solid fa-camera"></i></button><button onclick="deleteProduct('${p.id}', '${p.name.replace(/'/g, "\\'")}')" title="Hapus produk" class="text-rose-500 hover:text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg px-2.5 py-1.5 transition"><i class="fa-solid fa-trash-can"></i></button></span></div>
                     <div class="flex flex-wrap gap-4 pt-2 border-t text-xs">
                         ${(p.units || []).map((u, uIdx) => `
                             <div class="flex items-center space-x-2 bg-white p-2 rounded border">
@@ -1542,7 +1555,7 @@
                 const totProfit = Array.isArray(res) ? sumFn(rows,'profit') : (res && res.totalProfit !== undefined ? res.totalProfit : sumFn(rows,'profit'));
                 document.getElementById('omset-total-val').innerText = formatRp(totOmzet);
                 document.getElementById('omset-profit-val').innerText = formatRp(totProfit);
-                document.getElementById('table-omset-harian').innerHTML = rows.length > 0 ? rows.map(t => `<tr class="hover:bg-slate-50"><td class="p-3">${t.time}</td><td class="p-3 font-bold">${t.product}</td><td class="p-3">${t.unit}</td><td class="p-3 text-center font-bold">${t.qty}</td><td class="p-3 text-right font-black text-blue-600">${formatRp(t.total)}</td></tr>`).join('') : `<tr><td colspan="5" class="p-4 text-center text-slate-400">Tidak ada transaksi</td></tr>`;
+                document.getElementById('table-omset-harian').innerHTML = rows.length > 0 ? rows.map(t => `<tr class="hover:bg-slate-50"><td class="p-3">${escHtml(t.time)}</td><td class="p-3 font-bold">${t.product}</td><td class="p-3">${t.unit}</td><td class="p-3 text-center font-bold">${t.qty}</td><td class="p-3 text-right font-black text-blue-600">${formatRp(t.total)}</td></tr>`).join('') : `<tr><td colspan="5" class="p-4 text-center text-slate-400">Tidak ada transaksi</td></tr>`;
             }).getDailyOmzetData(dateVal);
         }
 
@@ -1567,7 +1580,7 @@
                         };
                     });
                 }
-                document.getElementById('table-ledger').innerHTML = list.length > 0 ? list.map(l => `<tr class="hover:bg-slate-50"><td class="p-3">${l.time}</td><td class="p-3 font-bold">${l.productId}</td><td class="p-3"><span class="px-2 py-0.5 bg-blue-50 text-blue-700 font-bold rounded text-[10px]">${l.refType}</span></td><td class="p-3 text-center text-emerald-600 font-bold">${l.qtyIn === null ? '-' : l.qtyIn}</td><td class="p-3 text-center text-rose-600 font-bold">${l.qtyOut === null ? '-' : l.qtyOut}</td><td class="p-3 text-center font-black">${l.balance}</td><td class="p-3 text-right font-semibold">${l.hppAvg === null ? '-' : formatRp(l.hppAvg)}</td></tr>`).join('') : `<tr><td colspan="7" class="p-4 text-center text-slate-400">Tidak ada data pergerakan stok</td></tr>`;
+                document.getElementById('table-ledger').innerHTML = list.length > 0 ? list.map(l => `<tr class="hover:bg-slate-50"><td class="p-3">${escHtml(l.time)}</td><td class="p-3 font-bold">${l.productId}</td><td class="p-3"><span class="px-2 py-0.5 bg-blue-50 text-blue-700 font-bold rounded text-[10px]">${l.refType}</span></td><td class="p-3 text-center text-emerald-600 font-bold">${l.qtyIn === null ? '-' : l.qtyIn}</td><td class="p-3 text-center text-rose-600 font-bold">${l.qtyOut === null ? '-' : l.qtyOut}</td><td class="p-3 text-center font-black">${l.balance}</td><td class="p-3 text-right font-semibold">${l.hppAvg === null ? '-' : formatRp(l.hppAvg)}</td></tr>`).join('') : `<tr><td colspan="7" class="p-4 text-center text-slate-400">Tidak ada data pergerakan stok</td></tr>`;
             }).getStockLedgerData();
         }
 
@@ -1886,7 +1899,7 @@ async function saveAdminPin() {
     <input id="as-new2" type="password" inputmode="numeric" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm mb-3" placeholder="Ulangi PIN baru">
     <p id="as-msg" class="hidden text-sm text-rose-600 bg-rose-50 rounded-xl px-3 py-2 mb-3"></p>
     <button id="btn-as-save" onclick="saveAdminPin()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl transition"><i class="fa-solid fa-key mr-1"></i>Ganti PIN</button>
-    <p class="text-xs text-slate-400 mt-3">PIN dipakai untuk aksi admin (edit produk, upload foto). Setelah ganti PIN di sini, secret ADMIN_PIN di Supabase (upload foto) tetap perlu disesuaikan manual bila berbeda.</p>
+    <p class="text-xs text-slate-400 mt-3">PIN dipakai untuk aksi admin (edit produk, upload foto). PIN otomatis diperbarui di perangkat ini; di perangkat lain login ulang dengan PIN baru.</p>
   </div>
 </div>
 
