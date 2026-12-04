@@ -282,7 +282,7 @@ button:active { transform: scale(0.97); }
         <h3 class="font-extrabold text-xl mb-1"><i class="fa-brands fa-android text-emerald-400 mr-2"></i>Aplikasi Toko Barokah</h3>
         <p class="text-sm text-slate-400">Belanja lebih praktis lewat aplikasi Android — bisa juga langsung dari browser tanpa install.</p>
       </div>
-      <a id="btn-download-apk" href="https://github.com/Thi-Net/TokoBarokah/releases/download/customer-v1.1/TokoBarokah-Customer-v1.1.apk" target="_blank" rel="noopener"
+      <a id="btn-download-apk" href="https://github.com/Thi-Net/TokoBarokah/releases/download/v0.2.1/tokobarokah-v0.2.1.apk" target="_blank" rel="noopener"
          class="shrink-0 bg-emerald-500 hover:bg-emerald-400 text-slate-900 font-extrabold px-8 min-h-[54px] rounded-2xl shadow-xl shadow-emerald-500/25 inline-flex items-center justify-center">
         <i class="fa-solid fa-download mr-2"></i>Unduh Aplikasi
       </a>
@@ -496,5 +496,23 @@ function toggleClPass() {
 document.getElementById('cl-pass').addEventListener('keydown', function(e){ if (e.key === 'Enter') customerLogin(); });
 </script>
 <script src="/cs-chat.js"></script>
+<script>
+  // Tombol unduh selalu mengarah ke release terbaru (fallback: href statis)
+  (function () {
+    var btn = document.getElementById('btn-download-apk');
+    if (!btn) return;
+    fetch('https://api.github.com/repos/Thi-Net/TokoBarokah/releases/latest')
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (!d || !d.assets || !d.assets.length) return;
+        var apk = null;
+        for (var i = 0; i < d.assets.length; i++) {
+          if (d.assets[i].name && d.assets[i].name.slice(-4) === '.apk') { apk = d.assets[i].browser_download_url; break; }
+        }
+        if (apk) btn.href = apk;
+      })
+      .catch(function () {});
+  })();
+</script>
 </body>
 </html>
