@@ -4,6 +4,7 @@ import 'models.dart';
 import 'store.dart';
 import 'auth_screen.dart';
 import 'orders_screen.dart';
+import 'pos_screen.dart';
 import 'chat_screen.dart';
 
 /// Layar katalog: grid produk, kategori chip, pencarian.
@@ -106,6 +107,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
         backgroundColor: const Color(0xFF059669),
         foregroundColor: Colors.white,
         actions: [
+            IconButton(icon: const Icon(Icons.lock_outline), tooltip: 'Mode Kasir', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PosScreen()))),
           Stack(alignment: Alignment.center, children: [
             IconButton(
               icon: const Icon(Icons.shopping_cart_outlined),

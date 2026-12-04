@@ -101,4 +101,7 @@ class Store {
   }
 
   static int get cartCount => cart.length;
+
+  /// PIN admin untuk mode kasir POS (null = mode pelanggan)
+  static String? adminPin;
 }
