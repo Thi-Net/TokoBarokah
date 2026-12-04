@@ -50,12 +50,15 @@ jobs:
           KS_ALIAS: ${{ secrets.KS_ALIAS }}
         run: |
           echo "$KS_BASE64" | base64 -d > android/app/tb-release.keystore
-          echo "storeFile=tb-release.keystore" > android/app/key.properties
-          echo "storePassword=$KS_PASSWORD" >> android/key.properties
-          echo "keyAlias=$KS_ALIAS" >> android/key.properties
-          echo "keyPassword=$KS_PASSWORD" >> android/key.properties
+          {
+            echo "storeFile=tb-release.keystore"
+            echo "storePassword=$KS_PASSWORD"
+            echo "keyAlias=$KS_ALIAS"
+            echo "keyPassword=$KS_PASSWORD"
+          } > android/app/key.properties
 
-      - run: flutter build apk --release --build-name=${{ steps.ver.outputs.name }} --build-number=${{ steps.ver.outputs.code }}
+      - name: Build APK (release, signed)
+        run: flutter build apk --release --build-name=${{ steps.ver.outputs.name }} --build-number=${{ steps.ver.outputs.code }}
 
       - name: Rename APK
         run: |
