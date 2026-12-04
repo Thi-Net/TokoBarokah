@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'models.dart';
+import 'order_notify.dart';
 import 'store.dart';
 
 /// Layar pesanan pelanggan: daftar + detail status, tombol bayar & batal.
@@ -36,6 +37,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
         throw Exception((res?['message'] ?? 'Gagal memuat pesanan') as String);
       }
       orders = (res['orders'] as List?) ?? [];
+      await OrderNotify.compareAndNotify(orders);
       final it = (res['items'] as List?) ?? [];
       final map = <String, List<dynamic>>{};
       for (final row in it) {
@@ -336,6 +338,7 @@ class _PaySheetState extends State<PaySheet> {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
               content: Text('Belum terbayar. Coba lagi setelah membayar.')));
         } else {
+          await OrderNotify.paymentSuccess(widget.orderId);
           Navigator.pop(context);
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
               content: Text('Pembayaran terkonfirmasi — terima kasih!')));

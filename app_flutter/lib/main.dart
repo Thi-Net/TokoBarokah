@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'store.dart';
 import 'catalog_screen.dart';
+import 'package:workmanager/workmanager.dart';
+import 'order_notify.dart';
 
 /// Konfigurasi Supabase — publishable key (aman untuk client).
 /// Migrasi ke VPS/homelab (Supabase self-hosted): cukup ganti
@@ -17,6 +19,10 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Supabase.initialize(url: supabaseUrl, publishableKey: supabaseAnonKey);
   await Store.loadSession();
+  // Notifikasi status pesanan (izin diminta saat init; polling di background)
+  Workmanager().initialize(callbackDispatcher);
+  await OrderNotify.init();
+  await OrderNotify.registerBackground();
   runApp(const TokoBarokahApp());
 }
 

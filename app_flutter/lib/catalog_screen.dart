@@ -4,6 +4,7 @@ import 'models.dart';
 import 'store.dart';
 import 'auth_screen.dart';
 import 'orders_screen.dart';
+import 'package:geolocator/geolocator.dart';
 import 'app_update.dart';
 import 'chat_screen.dart';
 
@@ -590,6 +591,10 @@ class _CartSheetState extends State<_CartSheet> {
           'p_address': args['address'],
           'p_delivery_date': args['date'],
           'p_delivery_slot': args['slot'],
+          if (args['lat'] != null && args['lng'] != null) ...{
+            'p_lat': args['lat'],
+            'p_lng': args['lng'],
+          },
         },
       });
       if (res == null || res['ok'] != true) {
@@ -635,6 +640,8 @@ class _CheckoutWizard extends StatefulWidget {
 }
 
 class _CheckoutWizardState extends State<_CheckoutWizard> {
+  double? lat, lng;
+  String? locErr;
   String fulfillment = 'pickup';
   String method = 'qris';
   final _addrCtrl = TextEditingController();
@@ -688,6 +695,36 @@ class _CheckoutWizardState extends State<_CheckoutWizard> {
     return out;
   }
 
+  Future<void> _pickLocation() async {
+    try {
+      bool serviceOn = await Geolocator.isLocationServiceEnabled();
+      if (!serviceOn) {
+        setState(() => locErr = 'GPS tidak aktif — nyalakan lokasi di HP');
+        return;
+      }
+      var perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) {
+        perm = await Geolocator.requestPermission();
+      }
+      if (perm == LocationPermission.denied ||
+          perm == LocationPermission.deniedForever) {
+        setState(() =>
+            locErr = 'Izin lokasi ditolak — alamat teks tetap wajib');
+        return;
+      }
+      final pos = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+              accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 15)));
+      setState(() {
+        lat = pos.latitude;
+        lng = pos.longitude;
+        locErr = null;
+      });
+    } catch (e) {
+      setState(() => locErr = 'Gagal ambil lokasi: $e');
+    }
+  }
+
   void _submit() {
     if (fulfillment == 'delivery') {
       final addr = _addrCtrl.text.trim();
@@ -703,6 +740,8 @@ class _CheckoutWizardState extends State<_CheckoutWizard> {
       }
     }
     Navigator.pop(context, {
+      'lat': lat,
+      'lng': lng,
       'fulfillment': fulfillment,
       'method': method,
       'address': _addrCtrl.text.trim(),
@@ -770,6 +809,25 @@ class _CheckoutWizardState extends State<_CheckoutWizard> {
                         border: OutlineInputBorder(),
                       ),
                     ),
+                    const SizedBox(height: 8),
+                    Row(children: [
+                      OutlinedButton.icon(
+                        icon: lat == null
+                            ? const Icon(Icons.my_location)
+                            : const Icon(Icons.check_circle,
+                                color: Colors.green),
+                        label: Text(lat == null
+                            ? 'Lampirkan lokasi (GPS)'
+                            : 'Lokasi terlampir'),
+                        onPressed: _pickLocation,
+                      ),
+                      const SizedBox(width: 8),
+                      if (locErr != null)
+                        Expanded(
+                            child: Text(locErr!,
+                                style: TextStyle(
+                                    color: Colors.red.shade700, fontSize: 12))),
+                    ]),
                     const SizedBox(height: 12),
                     // tanggal kirim (WIB)
                     SizedBox(
