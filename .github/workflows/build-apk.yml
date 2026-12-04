@@ -30,7 +30,20 @@ jobs:
 
       - run: flutter pub get
 
-      - run: flutter build apk --release
+      - name: Versi dari tag (versionCode/Name)
+        id: ver
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          if ! [[ "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            TAG=$(git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//' || echo "0.0.0")
+            [[ "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || TAG="0.0.1"
+          fi
+          IFS='.' read -r A B C <<< "$TAG"
+          CODE=$((A*10000 + B*100 + C))
+          echo "name=$TAG" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+
+      - run: flutter build apk --release --build-name=${{ steps.ver.outputs.name }} --build-number=${{ steps.ver.outputs.code }}
 
       - name: Rename APK
         run: |
