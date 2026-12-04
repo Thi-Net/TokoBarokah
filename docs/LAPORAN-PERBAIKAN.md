@@ -27,7 +27,7 @@ Branch: `fix/security-round-2` · Tanggal: 2026-12-04
 | F3 | Selesai | `d2788cd` | .env.example & README: CS_LLM_* didokumentasikan; ADMIN_PIN dihapus | |
 | F4 (L1) | Selesai (catatan) | — | xlsx 0.18.5 hanya ekspor; catatan di README belum ditambah → **catatan**: jangan tambah fitur impor sebelum upgrade ≥0.20.2 | |
 | H | Sebagian | `tests/` | e2e_pos_xss.mjs PASS; cs_chat_units.mjs PASS; e2e_shop.py Playwright **belum** (Playwright tak tersedia di mesin) | |
-| Fase G (K1,K3) | **Ditunda** | — | menunggu persetujuan pemilik | security-smoke.sh sudah disiapkan |
+| Fase G (K1,K3) | Selesai (kode, menunggu deploy) | `fcc0982`, `cc1ebc3` | fix_42 SQL PARSE OK; web `node --check` OK; javac COMPILE OK; kredensial tertanam 0 (`grep POS_USERS/barokah2026/kasir123` kosong) | **Bukti K1 live (pre-deploy):** smoke 2026-12-04 — `update_selling_price` anon → 409 (fungsi dieksekusi), `selling_prices` → 200, `stock_ledger` → 200, `get_raw_table` → 200. Semua tertutup setelah fix_42 dijalankan + frontend/APK baru ter-deploy |
 
 ## Tidak bisa diverifikasi (jujur)
 - Semua SQL belum dijalankan di database sungguhan (aturan dokumen: pemilik yang menjalankan).
