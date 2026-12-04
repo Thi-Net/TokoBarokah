@@ -7,7 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 /// bila versi release terbaru > versi app yang terpasang.
 class AppUpdate {
   /// Naikkan setiap rilis APK baru.
-  static const String currentVersion = '0.2.5';
+  static const String currentVersion = '0.2.6';
 
   static Future<void> check(BuildContext context) async {
     try {

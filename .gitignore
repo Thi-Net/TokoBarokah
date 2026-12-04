@@ -22,3 +22,6 @@ app_flutter/.flutter-plugins-dependencies
 app_flutter/android/.gradle/
 app_flutter/android/local.properties
 dist/
+
+android/key.properties
+android/app/*.keystore
