@@ -1,5 +1,8 @@
 name: Alias production domain after deploy
 
+permissions:
+  contents: read
+
 on:
   deployment_status:
   workflow_run:

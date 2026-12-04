@@ -708,7 +708,7 @@ function renderInvoice() {
 let qrLoading = null;
 async function renderQr(box, text) {
   try {
-    if (!window.QRCode) { qrLoading = qrLoading || new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); await qrLoading; }
+    if (!window.QRCode) { qrLoading = qrLoading || new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'libs/qrcode.min.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); await qrLoading; }
     box.innerHTML = ''; new QRCode(box, { text, width: 208, height: 208, correctLevel: QRCode.CorrectLevel.M });
   } catch (e) { box.innerHTML = '<p class="text-xs text-slate-500">QR tidak dapat ditampilkan. Gunakan tombol “Buka halaman pembayaran”.</p>'; }
 }
