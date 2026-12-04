@@ -428,7 +428,7 @@ function kposAccessToken() { try { return sessionStorage.getItem('kpos_access_to
 function kposBearer() { var t = kposAccessToken(); return t ? t : (localStorage.getItem('kpos_sb_key') || ''); }
 async function kposAuthLogin(email, password) {
   var u = (localStorage.getItem('kpos_sb_url') || 'https://zosdcuiulgpjevgbyquw.supabase.co').replace(/\/$/, '');
-  var k = localStorage.getItem('kpos_sb_key') || '';
+  var k = localStorage.getItem('kpos_sb_key') || 'sb_publishable_ZyeF0KWUjAuH9quXYELRuw_HlDDlBo0';
   var r = await fetch(u + '/auth/v1/token?grant_type=password', {
     method: 'POST', headers: { 'apikey': k, 'Content-Type': 'application/json' },
     body: JSON.stringify({ email: email, password: password })
@@ -443,7 +443,7 @@ async function kposAuthLogin(email, password) {
 }
 async function kposAuthRefresh() {
   var u = (localStorage.getItem('kpos_sb_url') || 'https://zosdcuiulgpjevgbyquw.supabase.co').replace(/\/$/, '');
-  var k = localStorage.getItem('kpos_sb_key') || '';
+  var k = localStorage.getItem('kpos_sb_key') || 'sb_publishable_ZyeF0KWUjAuH9quXYELRuw_HlDDlBo0';
   var rt = ''; try { rt = sessionStorage.getItem('kpos_refresh_token') || ''; } catch (e) {}
   if (!rt) return false;
   var r = await fetch(u + '/auth/v1/token?grant_type=refresh_token', {
