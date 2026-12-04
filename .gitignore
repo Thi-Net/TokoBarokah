@@ -25,3 +25,6 @@ dist/
 
 android/key.properties
 android/app/*.keystore
+android/app/build/
+android/.gradle/
+local.properties
