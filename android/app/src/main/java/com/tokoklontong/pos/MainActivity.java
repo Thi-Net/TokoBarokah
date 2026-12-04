@@ -22,6 +22,8 @@ import java.nio.charset.StandardCharsets;
 import android.util.Base64;
 
 public class MainActivity extends Activity {
+    // E2: navigasi dalam WebView hanya untuk host ini (exact / subdomain)
+    private static final String[] ALLOWED_HOSTS = { "tokobarokahonline.my.id", "github.com", "wa.me", "whatsapp.com", "play.google.com", "drive.google.com" };
     private WebView webView;
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -43,14 +45,25 @@ public class MainActivity extends Activity {
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest request) {
-                android.net.Uri u = request.getUrl();
+                return handleUrl(view, request.getUrl());
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                return handleUrl(view, android.net.Uri.parse(url));
+            }
+
+            private boolean handleUrl(WebView view, android.net.Uri u) {
+                String scheme = u.getScheme() == null ? "" : u.getScheme();
+                // E2: dalam WebView HANYA file:///android_asset/ dan host allowlist exact
+                if ("file".equals(scheme) && u.toString().startsWith("file:///android_asset/")) return false;
                 String host = u.getHost() == null ? "" : u.getHost();
-                // url eksternal (github download, wa.me, dsb) -> browser
-                if (host.contains("github.com") || host.contains("wa.me") || host.contains("whatsapp.com")
-                    || host.contains("play.google.com") || host.contains("drive.google.com") || host.contains("mayar.id")) {
-                    try {
-                        startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, u));
-                    } catch (Exception e) { }
+                boolean allowed = false;
+                for (String h : ALLOWED_HOSTS) {
+                    if (host.equals(h) || host.endsWith("." + h)) { allowed = true; break; }
+                }
+                if (!allowed || !("https".equals(scheme) || "http".equals(scheme))) {
+                    try { startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, u)); } catch (Exception e) { }
                     return true;
                 }
                 return false;
@@ -60,7 +73,24 @@ public class MainActivity extends Activity {
         webView.setWebChromeClient(new android.webkit.WebChromeClient() {
             @Override
             public void onPermissionRequest(final android.webkit.PermissionRequest request) {
-                runOnUiThread(() -> request.grant(request.getResources()));
+                runOnUiThread(() -> {
+                    // E2: hanya kamera, hanya dari halaman lokal/allowlist
+                    android.net.Uri origin = request.getOrigin();
+                    String o = origin == null ? "" : origin.toString();
+                    boolean okOrigin = o.startsWith("file:///android_asset/");
+                    if (!okOrigin) {
+                        String host = origin != null ? origin.getHost() : "";
+                        for (String h : ALLOWED_HOSTS) {
+                            if (host != null && (host.equals(h) || host.endsWith("." + h))) { okOrigin = true; break; }
+                        }
+                    }
+                    java.util.List<String> grant = new java.util.ArrayList<>();
+                    for (String r : request.getResources()) {
+                        if (android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r)) grant.add(r);
+                    }
+                    if (okOrigin && !grant.isEmpty()) request.grant(grant.toArray(new String[0]));
+                    else request.deny();
+                });
             }
         });
         webView.loadUrl("file:///android_asset/index.html");
@@ -96,15 +126,29 @@ public class MainActivity extends Activity {
     }
 
     public class Bridge {
+        // E2: metode sensitif hanya boleh dipanggil dari halaman lokal (file:///android_asset/)
+        private boolean fromLocalPage() {
+            try {
+                String u = webView.getUrl();
+                return u != null && u.startsWith("file:///android_asset/");
+            } catch (Exception e) { return false; }
+        }
+
         @JavascriptInterface
         public void openUrl(String url) {
+            // E2: hanya https/http
             try {
-                startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)));
+                android.net.Uri u = android.net.Uri.parse(url);
+                String sc = u.getScheme();
+                if (!"https".equals(sc) && !"http".equals(sc)) return;
+                if (!fromLocalPage()) return;
+                startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, u));
             } catch (Exception e) { }
         }
 
         @JavascriptInterface
         public void setOrderCredentials(String url, String key, String pin) {
+            if (!fromLocalPage()) return;
             getSharedPreferences("kpos", MODE_PRIVATE).edit()
                 .putString("sb_url", url).putString("sb_key", key).putString("admin_pin", pin).apply();
             // mulai/refresh foreground service polling
@@ -114,6 +158,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void notifyOrder(String title, String body) {
+            if (!fromLocalPage()) return;
             runOnUiThread(() -> showNotif(title, body));
         }
 
@@ -126,6 +171,10 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String saveFile(String fileName, String mimeType, String base64Data) {
             try {
+                if (!fromLocalPage()) return "ERROR: ditolak";
+                fileName = new File(fileName).getName();               // buang path
+                if (mimeType == null || !(mimeType.contains("spreadsheet") || mimeType.contains("csv") || mimeType.contains("pdf") || mimeType.contains("excel") || mimeType.contains("octet-stream"))) return "ERROR: tipe file tidak diizinkan";
+                if (base64Data == null || base64Data.length() > 20 * 1024 * 1024) return "ERROR: file terlalu besar";
                 byte[] data = Base64.decode(base64Data, Base64.DEFAULT);
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     android.content.ContentValues cv = new android.content.ContentValues();
