@@ -9,7 +9,7 @@ const MERCHANT = Deno.env.get('WIJAYAPAY_CODE_MERCHANT') ?? ''
 const API_KEY = Deno.env.get('WIJAYAPAY_API_KEY') ?? ''
 const BASE = (Deno.env.get('WIJAYAPAY_BASE_URL') ?? 'https://gateway.wijayapay.com/api').replace(/\/+$/, '')
 const CALLBACK = Deno.env.get('WIJAYAPAY_CALLBACK_URL') ?? `${SB_URL}/functions/v1/wijayapay-webhook`
-const ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? 'https://tokobarokahonline.my.id,https://tokobarokah.vercel.app')
+const ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? 'https://tokobarokahonline.my.id,https://tokobarokah-two.vercel.app,https://tokobarokah.vercel.app')
   .split(',').map((s) => s.trim()).filter(Boolean)
 const METHODS = (Deno.env.get('WIJAYAPAY_ALLOWED_METHODS') ?? 'QRIS').split(',').map((s) => s.trim().toUpperCase())
 const EXPIRE_MIN = Number(Deno.env.get('WIJAYAPAY_EXPIRE_MINUTES') ?? 60)
