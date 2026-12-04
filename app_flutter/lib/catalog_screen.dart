@@ -4,7 +4,7 @@ import 'models.dart';
 import 'store.dart';
 import 'auth_screen.dart';
 import 'orders_screen.dart';
-import 'pos_screen.dart';
+import 'app_update.dart';
 import 'chat_screen.dart';
 
 /// Layar katalog: grid produk, kategori chip, pencarian.
@@ -26,6 +26,10 @@ class _CatalogScreenState extends State<CatalogScreen> {
   void initState() {
     super.initState();
     _load();
+    // cek update APK (dialog bila ada versi lebih baru)
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) AppUpdate.check(context);
+    });
   }
 
   Future<void> _load() async {
@@ -103,11 +107,12 @@ class _CatalogScreenState extends State<CatalogScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Toko Barokah'),
+        title: Image.asset('assets/logo.png', height: 40,
+            fit: BoxFit.contain,
+            errorBuilder: (_, __, ___) => const Text('Toko Barokah')),
         backgroundColor: const Color(0xFF059669),
         foregroundColor: Colors.white,
         actions: [
-            IconButton(icon: const Icon(Icons.lock_outline), tooltip: 'Mode Kasir', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PosScreen()))),
           Stack(alignment: Alignment.center, children: [
             IconButton(
               icon: const Icon(Icons.shopping_cart_outlined),
@@ -468,8 +473,37 @@ class _CartSheetState extends State<_CartSheet> {
                           contentPadding: EdgeInsets.zero,
                           title: Text(p?.name ?? l.productId,
                               style: const TextStyle(fontWeight: FontWeight.w600)),
-                          subtitle: Text('${l.unit} × ${l.qty}'),
+                          subtitle: Text(l.unit),
                           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                            IconButton(
+                                icon: const Icon(Icons.remove_circle_outline),
+                                onPressed: () async {
+                                  await Store.setQty(l.productId, l.unit, l.qty - 1);
+                                  setState(() {});
+                                  widget.refresh();
+                                }),
+                            Text('${l.qty}',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold, fontSize: 16)),
+                            IconButton(
+                                icon: const Icon(Icons.add_circle_outline,
+                                    color: Color(0xFF059669)),
+                                onPressed: () async {
+                                  // guard stok
+                                  final p = Store.productOf(l.productId);
+                                  final conv = p?.conv[l.unit] ?? 1;
+                                  final stock = ((p?.stock ?? 0) / (conv == 0 ? 1 : conv)).floor();
+                                  if (l.qty + 1 > stock) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                            content: Text(
+                                                'Stok tidak cukup (sisa $stock ${l.unit})')));
+                                    return;
+                                  }
+                                  await Store.setQty(l.productId, l.unit, l.qty + 1);
+                                  setState(() {});
+                                  widget.refresh();
+                                }),
                             Text(Product.rp(price),
                                 style: const TextStyle(fontWeight: FontWeight.bold)),
                             IconButton(
@@ -530,26 +564,33 @@ class _CartSheetState extends State<_CartSheet> {
   }
 
   Future<void> _checkout() async {
+    if (Store.session == null) return;
+    // ==== Wizard checkout: fulfillment -> detail kirim -> metode bayar ====
+    final args = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (_) => const _CheckoutWizard(),
+    );
+    if (args == null || !mounted) return;
+
     setState(() {
       busy = true;
       err = null;
     });
     try {
       final sb = Supabase.instance.client;
-      // gate nomor HP: cek profil dulu
-      final pr = await sb.rpc('shop_get_profile',
-          params: {'p_token': Store.session!.token});
-      if (pr != null && pr['profile'] != null) {
-        final ps = pr['profile']['phoneStatus'];
-        if (ps == 'missing') {
-          throw Exception(
-              'Lengkapi nomor HP di Profil dulu untuk melanjutkan pesanan.');
-        }
-      }
       final res = await sb.rpc('shop_create_order', params: {
         'p_token': Store.session!.token,
         'p_items': Store.cart.map((l) => l.toJson()).toList(),
-        'p_fulfillment': 'pickup',
+        'p_name': Store.session!.name,
+        'p_fulfillment': args['fulfillment'],
+        if (args['fulfillment'] == 'delivery') ...{
+          'p_address': args['address'],
+          'p_delivery_date': args['date'],
+          'p_delivery_slot': args['slot'],
+        },
       });
       if (res == null || res['ok'] != true) {
         throw Exception((res?['message'] ?? 'Gagal membuat pesanan') as String);
@@ -557,22 +598,270 @@ class _CartSheetState extends State<_CartSheet> {
       await Store.clearCart();
       widget.refresh();
       if (!mounted) return;
-      Navigator.pop(context);
-      final orderId = res['orderId'];
+      Navigator.pop(context); // tutup keranjang
+      final orderId = res['orderId'] as String;
       final total = (res['total'] ?? 0) as num;
-      // langsung tawarkan QRIS
-      showModalBottomSheet(
-        context: context,
-        isScrollControlled: true,
-        shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-        builder: (_) => PaySheet(orderId: orderId, total: total, onChanged: () {}),
-      );
+      final method = args['method'] as String;
+      if (method == 'cod') {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text(
+                'Pesanan dibuat — bayar tunai saat barang diterima/diambil.'),
+            backgroundColor: Colors.green));
+      } else {
+        showModalBottomSheet(
+          context: context,
+          isScrollControlled: true,
+          shape: const RoundedRectangleBorder(
+              borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+          builder: (_) => PaySheet(orderId: orderId, total: total, onChanged: () {}),
+        );
+      }
     } catch (e) {
       setState(() => err = e.toString().replaceFirst('Exception: ', ''));
+      // pesanan tetap ada di layar Pesanan bila gagal dibayar
     } finally {
       if (mounted) setState(() => busy = false);
     }
+  }
+}
+
+
+
+/* ---------------- Wizard checkout: fulfillment -> kirim -> bayar ---------------- */
+class _CheckoutWizard extends StatefulWidget {
+  const _CheckoutWizard();
+  @override
+  State<_CheckoutWizard> createState() => _CheckoutWizardState();
+}
+
+class _CheckoutWizardState extends State<_CheckoutWizard> {
+  String fulfillment = 'pickup';
+  String method = 'qris';
+  final _addrCtrl = TextEditingController();
+  String? date; // yyyy-MM-dd (WIB)
+  String? slot;
+  final _noteCtrl = TextEditingController();
+
+  static const List<List<dynamic>> _slots = [
+    ['06.00-09.00', 6 * 60],
+    ['09.00-12.00', 9 * 60],
+    ['12.00-15.00', 12 * 60],
+    ['15.00-18.00', 15 * 60],
+    ['18.00-21.00', 18 * 60],
+  ];
+
+  /// now in WIB (UTC+7), tanpa dependensi timezone
+  DateTime _wibNow() => DateTime.now().toUtc().add(const Duration(hours: 7));
+
+  List<String> _slotsFor(DateTime d) {
+    final now = _wibNow();
+    final isToday = d.year == now.year && d.month == now.month && d.day == now.day;
+    final nowMin = now.hour * 60 + now.minute;
+    final open = now.hour >= 6 && now.hour < 21;
+    final out = <String>[];
+    if (isToday) {
+      if (open) out.add('langsung');
+    }
+    for (final s in _slots) {
+      if (isToday && s[1] <= nowMin) continue;
+      out.add(s[0] as String);
+    }
+    if (isToday && !open && out.isNotEmpty) {
+      // slot pertama sebagai nilai aman bila toko tutup
+    }
+    return out;
+  }
+
+  List<(DateTime, String)> _dateOptions() {
+    final now = _wibNow();
+    const names = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+    final out = <(DateTime, String)>[];
+    for (var i = 0; i < 7; i++) {
+      final d = now.add(Duration(days: i));
+      final label = i == 0
+          ? 'Hari ini'
+          : i == 1
+              ? 'Besok'
+              : names[d.weekday - 1];
+      out.add((d, label));
+    }
+    return out;
+  }
+
+  void _submit() {
+    if (fulfillment == 'delivery') {
+      final addr = _addrCtrl.text.trim();
+      if (addr.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Alamat pengiriman wajib diisi')));
+        return;
+      }
+      if (slot == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Pilih jam pengiriman dulu')));
+        return;
+      }
+    }
+    Navigator.pop(context, {
+      'fulfillment': fulfillment,
+      'method': method,
+      'address': _addrCtrl.text.trim(),
+      'date': date ?? _ymd(_wibNow()),
+      'slot': slot ?? '06.00-09.00',
+      'note': _noteCtrl.text.trim(),
+    });
+  }
+
+  String _ymd(DateTime d) =>
+      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  @override
+  Widget build(BuildContext context) {
+    final dates = _dateOptions();
+    if (date == null) date = _ymd(dates.first.$1);
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: SizedBox(
+        height: MediaQuery.of(context).size.height * 0.85,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(children: [
+                const Text('Checkout',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                const Spacer(),
+                Text('Total: ${Product.rp(Store.cartTotal)}',
+                    style: const TextStyle(fontWeight: FontWeight.w700)),
+                IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close)),
+              ]),
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                children: [
+                  // 1. Ambil / kirim
+                  const Text('Metode penerimaan',
+                      style: TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 8),
+                  RadioListTile<String>(
+                    value: 'pickup',
+                    groupValue: fulfillment,
+                    onChanged: (v) => setState(() => fulfillment = v!),
+                    title: const Text('Ambil di toko'),
+                    subtitle: const Text('Siap diambil setelah pembayaran'),
+                  ),
+                  RadioListTile<String>(
+                    value: 'delivery',
+                    groupValue: fulfillment,
+                    onChanged: (v) => setState(() => fulfillment = v!),
+                    title: const Text('Dikirim ke alamat'),
+                    subtitle: const Text('Kurir toko — sesuai jam pilihan'),
+                  ),
+                  if (fulfillment == 'delivery') ...[
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _addrCtrl,
+                      maxLines: 2,
+                      decoration: const InputDecoration(
+                        labelText: 'Alamat lengkap',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    // tanggal kirim (WIB)
+                    SizedBox(
+                      height: 40,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: dates.length,
+                        separatorBuilder: (_, __) => const SizedBox(width: 8),
+                        itemBuilder: (context, i) {
+                          final d = dates[i];
+                          final sel = date == _ymd(d.$1);
+                          return ChoiceChip(
+                            label: Text('${d.$2} · ${d.$1.day}/${d.$1.month}'),
+                            selected: sel,
+                            onSelected: (_) =>
+                                setState(() { date = _ymd(d.$1); slot = null; }),
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    ..._slotsFor(
+                        dates.firstWhere((d) => _ymd(d.$1) == date).$1)
+                        .map((sl) => RadioListTile<String>(
+                              dense: true,
+                              value: sl,
+                              groupValue: slot,
+                              onChanged: (v) => setState(() => slot = v),
+                              title: Text(sl == 'langsung'
+                                  ? '⚡ Langsung setelah pembayaran'
+                                  : sl.replaceAll('-', '–')),
+                            )),
+                    if (_slotsFor(
+                            dates.firstWhere((d) => _ymd(d.$1) == date).$1)
+                        .isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.all(8),
+                        child: Text(
+                            'Semua slot hari ini sudah lewat — pilih tanggal lain.',
+                            style: TextStyle(color: Colors.red)),
+                      ),
+                  ],
+                  const Divider(height: 24),
+                  // 2. Metode pembayaran
+                  const Text('Metode pembayaran',
+                      style: TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 8),
+                  RadioListTile<String>(
+                    value: 'qris',
+                    groupValue: method,
+                    onChanged: (v) => setState(() => method = v!),
+                    title: const Text('QRIS'),
+                    subtitle: const Text(
+                        'Total sudah termasuk biaya admin QRIS',
+                        style: TextStyle(fontSize: 12)),
+                  ),
+                  RadioListTile<String>(
+                    value: 'cod',
+                    groupValue: method,
+                    onChanged: (v) => setState(() => method = v!),
+                    title: const Text('COD — bayar tunai'),
+                    subtitle: const Text('Bayar saat barang diterima/diambil',
+                        style: TextStyle(fontSize: 12)),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _noteCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Catatan (opsional)',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: Colors.grey.shade200)),
+              ),
+              child: FilledButton(
+                style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF059669),
+                    minimumSize: const Size.fromHeight(48)),
+                onPressed: _submit,
+                child: const Text('Buat Pesanan'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -599,6 +888,10 @@ class _ProfileSheetState extends State<_ProfileSheet> {
   void initState() {
     super.initState();
     _load();
+    // cek update APK (dialog bila ada versi lebih baru)
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) AppUpdate.check(context);
+    });
   }
 
   Future<void> _load() async {
