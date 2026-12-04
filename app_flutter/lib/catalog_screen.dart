@@ -3,6 +3,8 @@ import 'package:supabase_flutter/supabase_flutter.dart' hide Session;
 import 'models.dart';
 import 'store.dart';
 import 'auth_screen.dart';
+import 'orders_screen.dart';
+import 'chat_screen.dart';
 
 /// Layar katalog: grid produk, kategori chip, pencarian.
 class CatalogScreen extends StatefulWidget {
@@ -123,6 +125,24 @@ class _CatalogScreenState extends State<CatalogScreen> {
                 ),
               ),
           ]),
+          IconButton(
+            icon: const Icon(Icons.receipt_long),
+            tooltip: 'Pesanan',
+            onPressed: () {
+              if (Store.session == null) {
+                _requireAuth(() {});
+                return;
+              }
+              Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const OrdersScreen()));
+            },
+          ),
+          IconButton(
+            icon: const Icon(Icons.headset),
+            tooltip: 'Chat CS',
+            onPressed: () => Navigator.of(context)
+                .push(MaterialPageRoute(builder: (_) => const ChatScreen())),
+          ),
           IconButton(
             icon: Icon(Store.session == null
                 ? Icons.person_outline
@@ -544,7 +564,7 @@ class _CartSheetState extends State<_CartSheet> {
         isScrollControlled: true,
         shape: const RoundedRectangleBorder(
             borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-        builder: (_) => _PaySheet(orderId: orderId, total: total),
+        builder: (_) => PaySheet(orderId: orderId, total: total, onChanged: () {}),
       );
     } catch (e) {
       setState(() => err = e.toString().replaceFirst('Exception: ', ''));
@@ -555,154 +575,6 @@ class _CartSheetState extends State<_CartSheet> {
 }
 
 /* ---------------- Popup QRIS ---------------- */
-class _PaySheet extends StatefulWidget {
-  final String orderId;
-  final num total;
-  const _PaySheet({required this.orderId, required this.total});
-
-  @override
-  State<_PaySheet> createState() => _PaySheetState();
-}
-
-class _PaySheetState extends State<_PaySheet> {
-  bool busy = true;
-  String? err;
-  Map<String, dynamic>? inv;
-
-  @override
-  void initState() {
-    super.initState();
-    _createQris();
-  }
-
-  Future<void> _createQris() async {
-    setState(() => busy = true);
-    try {
-      final r = await Supabase.instance.client.functions
-          .invoke('wijayapay-create', body: {
-        'token': Store.session!.token,
-        'orderId': widget.orderId,
-        'method': 'QRIS',
-      });
-      final data = r.data;
-      if (data is Map && data['ok'] == true) {
-        inv = Map<String, dynamic>.from(data);
-      } else {
-        err = (data?['message'] ?? 'Gagal membuat QRIS') as String;
-      }
-    } catch (e) {
-      err = 'Gagal menghubungi pembayaran: $e';
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final amount = inv?['amount'] ?? widget.total;
-    final fee = (num.tryParse('$amount') ?? 0) - widget.total;
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(children: [
-              const Text('Bayar dengan QRIS',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-              const Spacer(),
-              IconButton(
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close)),
-            ]),
-            Text('Pesanan ${widget.orderId}',
-                style: const TextStyle(color: Colors.grey)),
-            const SizedBox(height: 12),
-            Text('Total yang harus dibayar',
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.grey, fontSize: 12)),
-            Text(Product.rp(num.tryParse('$amount') ?? 0),
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.w800,
-                    color: Color(0xFF059669))),
-            if (fee > 0)
-              Container(
-                margin: const EdgeInsets.only(top: 8),
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: Colors.amber.shade50,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.amber.shade200),
-                ),
-                child: Text(
-                  'Ada tambahan biaya admin QRIS ${Product.rp(fee)}\nSubtotal ${Product.rp(widget.total)} + admin ${Product.rp(fee)} = total ${Product.rp(num.tryParse('$amount') ?? 0)}',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 11, color: Colors.amber.shade900),
-                ),
-              ),
-            const SizedBox(height: 16),
-            Center(
-              child: busy
-                  ? const Padding(
-                      padding: EdgeInsets.all(40),
-                      child: CircularProgressIndicator())
-                  : err != null
-                      ? Column(children: [
-                          Text(err!,
-                              style: TextStyle(color: Colors.red.shade700)),
-                          const SizedBox(height: 8),
-                          FilledButton(
-                              onPressed: _createQris,
-                              child: const Text('Coba lagi')),
-                        ])
-                      : Column(children: [
-                          if ((inv?['qrImage'] ?? '') != '')
-                            Image.network(inv!['qrImage'] as String, height: 220)
-                          else if ((inv?['qrString'] ?? '') != '')
-                            const Text('QR string diterima (render di layar berikutnya)'),
-                          const SizedBox(height: 8),
-                          FilledButton.icon(
-                            style: FilledButton.styleFrom(
-                                backgroundColor: const Color(0xFF059669)),
-                            onPressed: () async {
-                              final res = await Supabase.instance.client.rpc(
-                                  'shop_resume_payment',
-                                  params: {
-                                    'p_token': Store.session!.token,
-                                    'p_order_id': widget.orderId,
-                                  });
-                              if (res != null &&
-                                  res['ok'] == true &&
-                                  mounted) {
-                                Navigator.pop(context);
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                        content: Text(
-                                            'Pembayaran terkonfirmasi — cek pesananmu')));
-                              } else {
-                                if (mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                          content: Text(
-                                              'Belum terbayar. Coba cek lagi setelah membayar.')));
-                                }
-                              }
-                            },
-                            icon: const Icon(Icons.refresh),
-                            label: const Text('Saya sudah bayar — cek status'),
-                          ),
-                        ]),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /* ---------------- Profil sederhana ---------------- */
 class _ProfileSheet extends StatefulWidget {
   final VoidCallback refresh;
