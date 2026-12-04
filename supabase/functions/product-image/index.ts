@@ -1,6 +1,6 @@
 // Edge Function: product-image
 // Upload foto produk ke Cloudinary (signed, server-side) + simpan URL ke products.image_url.
-// Auth: PIN admin (dibandingkan dengan env ADMIN_PIN) — sama dengan PIN dashboard.
+// Auth: PIN admin via RPC admin_verify_pin (lockout terpusat di database, A1).
 // Body JSON: { pin, productId, fileB64 (base64 file), fileName }
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
@@ -13,7 +13,6 @@ const json = (o: any, s = 200) => new Response(JSON.stringify(o), { status: s, h
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!
 const SRK = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
-const ADMIN_PIN = Deno.env.get('ADMIN_PIN') || ''
 const CLOUD_NAME = Deno.env.get('CLOUDINARY_CLOUD_NAME') || ''
 const API_KEY = Deno.env.get('CLOUDINARY_API_KEY') || ''
 const API_SECRET = Deno.env.get('CLOUDINARY_API_SECRET') || ''
@@ -33,12 +32,21 @@ Deno.serve(async (req: Request) => {
     const productId = String(body?.productId || '')
     const fileB64 = String(body?.fileB64 || '')
     const fileName = String(body?.fileName || 'product.jpg')
-    if (!ADMIN_PIN || pin !== ADMIN_PIN) return json({ ok: false, message: 'PIN admin salah.' }, 401)
+    const ip = req.headers.get('cf-connecting-ip') ?? req.headers.get('x-real-ip')
+      ?? (req.headers.get('x-forwarded-for') ?? '').split(',').pop()?.trim() || 'unknown'
+    const { data: pinOk } = await sb.rpc('admin_verify_pin', { p_pin: pin, p_ip: ip || 'unknown' })
+    if (pinOk !== true) return json({ ok: false, message: 'PIN salah atau terlalu banyak percobaan.' }, 403)
     if (!productId || !fileB64) return json({ ok: false, message: 'Data tidak lengkap.' }, 400)
+
+    // Validasi PIN via RPC (lockout terpusat; IP asli klien dihitung)
+    const sb = createClient(SB_URL, SRK, { auth: { persistSession: false } })
+    const ip = req.headers.get('cf-connecting-ip') ?? req.headers.get('x-real-ip')
+      ?? (req.headers.get('x-forwarded-for') ?? '').split(',').pop()?.trim() || 'unknown'
+    const { data: pinOk } = await sb.rpc('admin_verify_pin', { p_pin: pin, p_ip: ip || 'unknown' })
+    if (pinOk !== true) return json({ ok: false, message: 'PIN salah atau terlalu banyak percobaan.' }, 403)
     if (fileB64.length > 8 * 1024 * 1024) return json({ ok: false, message: 'File terlalu besar (maks ±6 MB).' }, 413)
 
     // validasi produk ada
-    const sb = createClient(SB_URL, SRK, { auth: { persistSession: false } })
     const { data: prod, error: perr } = await sb.from('products').select('id, name').eq('id', productId).maybeSingle()
     if (perr || !prod) return json({ ok: false, message: 'Produk tidak dikenal: ' + productId }, 404)
 
@@ -58,7 +66,8 @@ Deno.serve(async (req: Request) => {
     const up = await fetch(`https://api.cloudinary.com/v1_1/${CLOUD_NAME}/image/upload`, { method: 'POST', body: form })
     const ud = await up.json()
     if (!up.ok || !ud.secure_url) {
-      return json({ ok: false, message: 'Upload Cloudinary gagal: ' + JSON.stringify(ud).slice(0, 200) }, 502)
+      console.error('Cloudinary upload gagal:', JSON.stringify(ud).slice(0, 500))
+      return json({ ok: false, message: 'Upload gagal. Coba lagi atau gunakan gambar lain.' }, 502)
     }
     // URL dengan transformasi hemat: f_auto,q_auto
     const secure = ud.secure_url as string
