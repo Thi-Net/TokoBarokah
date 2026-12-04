@@ -7,3 +7,7 @@ verify_jwt = false
 # Dipanggil server Wijayapay (tanpa JWT Supabase; divalidasi lewat X-Signature)
 [functions.wijayapay-webhook]
 verify_jwt = false
+
+# Dipanggil dari browser pelanggan tanpa JWT (rate limit & origin dicek di dalam fungsi)
+[functions.cs-chat]
+verify_jwt = false

@@ -31,6 +31,8 @@ public class OrderPollService extends Service {
     private Handler handler;
     private Runnable runnable;
     private boolean knownLoaded = false;
+    private int pollFailStreak = 0;
+    private volatile boolean stopped = false;
 
     @Override
     public IBinder onBind(Intent intent) { return null; }
@@ -66,12 +68,49 @@ public class OrderPollService extends Service {
         startForeground(1, nb.build());
     }
 
+    // G4: Supabase Auth password grant; token 1 jam -> re-login saat mendekati kadaluarsa
+    private String authLogin(String url, String key, String email, String pass) {
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL(url + "/auth/v1/token?grant_type=password").openConnection();
+            c.setRequestMethod("POST");
+            c.setConnectTimeout(15000); c.setReadTimeout(20000);
+            c.setRequestProperty("apikey", key);
+            c.setRequestProperty("Content-Type", "application/json");
+            c.setDoOutput(true);
+            String body = new JSONObject().put("email", email).put("password", pass).toString();
+            c.getOutputStream().write(body.getBytes(StandardCharsets.UTF_8));
+            if (c.getResponseCode() != 200) return null;
+            BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(); String line;
+            while ((line = r.readLine()) != null) sb.append(line);
+            JSONObject d = new JSONObject(sb.toString());
+            String tok = d.optString("access_token", "");
+            if (tok.isEmpty()) return null;
+            getSharedPreferences("kpos", MODE_PRIVATE).edit()
+                .putString("auth_token", tok)
+                .putLong("auth_token_at", System.currentTimeMillis()).apply();
+            return tok;
+        } catch (Exception e) { return null; }
+    }
+
     private void pollOnce() {
         SharedPreferences sp = getSharedPreferences("kpos", MODE_PRIVATE);
         final String url = sp.getString("sb_url", "");
         final String key = sp.getString("sb_key", "");
         final String pin = sp.getString("admin_pin", "");
         if (url.isEmpty() || key.isEmpty() || pin.isEmpty()) return;
+        // G4: login sebagai akun layanan staf (Supabase Auth) -> access token
+        String tok = sp.getString("auth_token", "");
+        long tokAt = sp.getLong("auth_token_at", 0);
+        boolean tokenFresh = !tok.isEmpty() && (System.currentTimeMillis() - tokAt) < 55 * 60 * 1000L;
+        if (!tokenFresh) {
+            String email = sp.getString("auth_email", "");
+            String pass = sp.getString("auth_pass", "");
+            if (email.isEmpty() || pass.isEmpty()) { stopPollingBadPin(); return; }
+            tok = authLogin(url, key, email, pass);
+            if (tok == null) { runOnUiThreadSafe(new Runnable() { @Override public void run() { stopPollingBadPin(); } }); return; }
+        }
+        final String bearer = tok;
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -80,17 +119,20 @@ public class OrderPollService extends Service {
                     c.setRequestMethod("POST");
                     c.setConnectTimeout(15000); c.setReadTimeout(20000);
                     c.setRequestProperty("apikey", key);
-                    c.setRequestProperty("Authorization", "Bearer " + key);
+                    c.setRequestProperty("Authorization", "Bearer " + bearer);
                     c.setRequestProperty("Content-Type", "application/json");
                     c.setDoOutput(true);
                     c.getOutputStream().write(("{\"p_admin_pin\":\"" + pin + "\"}").getBytes(StandardCharsets.UTF_8));
                     int code = c.getResponseCode();
+                    // E1 (N1): PIN salah / tidak berwenang -> hentikan polling, hapus PIN basi, minta login ulang
+                    if (code == 401 || code == 403) { runOnUiThreadSafe(new Runnable() { @Override public void run() { stopPollingBadPin(); } }); return; }
                     if (code != 200) return;
                     BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8));
                     StringBuilder sb = new StringBuilder(); String line;
                     while ((line = r.readLine()) != null) sb.append(line);
                     JSONObject data = new JSONObject(sb.toString());
-                    if (!data.optBoolean("ok")) return;
+                    if (!data.optBoolean("ok")) { stopPollingBadPin(); return; }
+                    pollFailStreak = 0;
                     JSONArray orders = data.optJSONArray("orders");
                     if (orders == null) return;
                     SharedPreferences prefs = getSharedPreferences("kpos", MODE_PRIVATE);
@@ -117,6 +159,31 @@ public class OrderPollService extends Service {
                 }
             }
         }).start();
+    }
+
+    // E1 (N1): berhenti mem-poll saat PIN ditolak server
+    private void runOnUiThreadSafe(Runnable r) {
+        Handler h = (handler != null) ? handler : new Handler(Looper.getMainLooper());
+        h.post(r);
+    }
+
+    private void stopPollingBadPin() {
+        pollFailStreak++;
+        if (pollFailStreak < 3) return;
+        handler.post(new Runnable() { @Override public void run() {
+            if (handler != null && runnable != null) handler.removeCallbacks(runnable);
+            getSharedPreferences("kpos", MODE_PRIVATE).edit().remove("admin_pin").apply();
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            Notification.Builder nb = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(OrderPollService.this, CHANNEL_UPDATES)
+                : new Notification.Builder(OrderPollService.this);
+            nb.setSmallIcon(android.R.drawable.ic_dialog_info)
+              .setContentTitle("Login ulang POS")
+              .setContentText("PIN berubah — masuk ulang POS untuk melanjutkan notifikasi pesanan.")
+              .setAutoCancel(true);
+            nm.notify(2002, nb.build());
+            stopSelf();
+        }});
     }
 
     private void notifyOrders(int n, String cust, String total) {

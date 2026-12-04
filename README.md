@@ -35,7 +35,7 @@ Urutan lengkap ada di [`supabase/README.md`](supabase/README.md). Ringkasnya:
 2. Edge Function (butuh [Supabase CLI](https://supabase.com/docs/guides/cli)):
    ```bash
    supabase link --project-ref <project-ref>
-   cp .env.example .env   # isi nilai Wijayapay & ADMIN_PIN
+   cp .env.example .env   # isi nilai Wijayapay & CS_LLM_*
    supabase secrets set --env-file .env
    supabase functions deploy wijayapay-create wijayapay-webhook   # verify_jwt=false diatur di supabase/config.toml
    ```

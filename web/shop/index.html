@@ -487,6 +487,7 @@ function clearSession() {
   // pindahkan isi keranjang akun ke penyimpanan akunnya, lalu kembali ke keranjang anon (kosong/bawaan)
   jset('shop_cart_v2_' + (session && session.cid ? session.cid : 'anon'), cart);
   session = null; profile = null; stats = null; ordersData = null; localStorage.removeItem('shop_session');
+  if (window.csClear) window.csClear();   // C1: riwayat chat CS dihapus saat logout
   loadCartFor();
   if (hasBridge() && AndroidBridge.clearOrderCredentials) AndroidBridge.clearOrderCredentials();
   renderCartBadge(); renderHeader(); if ($('ov-account').classList.contains('open')) renderAccount();
@@ -657,9 +658,10 @@ function openPay(orderId, total) {
 }
 const payHead = (t, sub) => `<div class="flex items-start justify-between px-5 pt-5"><div><h2 class="font-bold text-lg">${t}</h2><p class="text-xs text-slate-500 mt-0.5">${sub}</p></div><button class="w-9 h-9 rounded-full bg-slate-100" data-act="close" data-v="pay" aria-label="Tutup"><i class="fa-solid fa-xmark"></i></button></div>`;
 function renderPayChoice() {
+  const qrisOk = pay.total >= 1000;   // C2 (L2): gateway menolak QRIS < Rp1.000
   $('sh-pay').innerHTML = payHead('Pilih pembayaran', 'Pesanan ' + esc(pay.orderId)) + `<div class="p-5 space-y-3">
     <div class="rounded-2xl bg-emerald-50 p-4 flex items-center justify-between"><span class="text-sm text-emerald-800">Total tagihan</span><span class="text-xl font-extrabold text-emerald-700">${rp(pay.total)}</span></div>
-    <button class="w-full text-left border-2 border-emerald-600 bg-white rounded-2xl p-4 flex gap-3.5 items-center hover:bg-emerald-50 transition" data-act="pay-qris"><div class="w-11 h-11 rounded-xl bg-emerald-100 text-emerald-700 grid place-items-center text-lg shrink-0"><i class="fa-solid fa-qrcode"></i></div><div class="flex-1"><p class="font-semibold">QRIS <span class="ml-1 text-[10px] bg-emerald-600 text-white rounded-full px-2 py-0.5 align-middle">Disarankan</span></p><p class="text-xs text-slate-500 mt-0.5">Scan dari m-banking atau e-wallet apa pun. Otomatis terkonfirmasi. <span class="text-amber-600">Total bayar sudah termasuk biaya admin QRIS.</span></p></div><i class="fa-solid fa-chevron-right text-slate-300"></i></button>
+    ${qrisOk ? `<button class="w-full text-left border-2 border-emerald-600 bg-white rounded-2xl p-4 flex gap-3.5 items-center hover:bg-emerald-50 transition" data-act="pay-qris"><div class="w-11 h-11 rounded-xl bg-emerald-100 text-emerald-700 grid place-items-center text-lg shrink-0"><i class="fa-solid fa-qrcode"></i></div><div class="flex-1"><p class="font-semibold">QRIS <span class="ml-1 text-[10px] bg-emerald-600 text-white rounded-full px-2 py-0.5 align-middle">Disarankan</span></p><p class="text-xs text-slate-500 mt-0.5">Scan dari m-banking atau e-wallet apa pun. Otomatis terkonfirmasi. <span class="text-amber-600">Total bayar sudah termasuk biaya admin QRIS.</span></p></div><i class="fa-solid fa-chevron-right text-slate-300"></i></button></button>` : `<p class="text-xs text-amber-700 bg-amber-50 rounded-xl p-3">QRIS minimal Rp1.000 — silakan pilih bayar di tempat (COD).</p>`}
     <button class="w-full text-left border-2 border-slate-200 bg-white rounded-2xl p-4 flex gap-3.5 items-center hover:bg-slate-50 transition" data-act="pay-cod"><div class="w-11 h-11 rounded-xl bg-slate-100 text-slate-600 grid place-items-center text-lg shrink-0"><i class="fa-solid fa-hand-holding-dollar"></i></div><div class="flex-1"><p class="font-semibold">Bayar di tempat (COD)</p><p class="text-xs text-slate-500 mt-0.5">Bayar tunai saat mengambil atau saat pesanan tiba.</p></div><i class="fa-solid fa-chevron-right text-slate-300"></i></button>
     <p class="text-[11px] text-slate-400 text-center pt-1"><i class="fa-solid fa-lock mr-1"></i>Pembayaran diproses aman oleh Wijayapay</p></div>`;
 }
@@ -706,7 +708,7 @@ function renderInvoice() {
 let qrLoading = null;
 async function renderQr(box, text) {
   try {
-    if (!window.QRCode) { qrLoading = qrLoading || new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); await qrLoading; }
+    if (!window.QRCode) { qrLoading = qrLoading || new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'libs/qrcode.min.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); await qrLoading; }
     box.innerHTML = ''; new QRCode(box, { text, width: 208, height: 208, correctLevel: QRCode.CorrectLevel.M });
   } catch (e) { box.innerHTML = '<p class="text-xs text-slate-500">QR tidak dapat ditampilkan. Gunakan tombol “Buka halaman pembayaran”.</p>'; }
 }

@@ -162,3 +162,11 @@ function csSend() {
     if (b) { b.appendChild(csBubble('assistant', 'Maaf, koneksi bermasalah. Coba lagi sebentar ya.', 'template')); csScroll(); }
   });
 }
+
+// C1 (N6): hapus riwayat chat CS saat logout
+window.csClear = function () {
+  try { localStorage.removeItem('cs_chat_history'); } catch (e) {}
+  CS_HISTORY = [];
+  var b = document.getElementById('cs-log');
+  if (b) b.innerHTML = '';
+};

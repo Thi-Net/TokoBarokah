@@ -18,8 +18,8 @@ Untuk mengganti PIN sendiri:
 ```sql
 select admin_change_pin('<PIN lama>', '<PIN baru 8–12 digit>');
 ```
-Lalu samakan secret `ADMIN_PIN` untuk Edge Function `product-image`:
-`supabase secrets set ADMIN_PIN=<PIN baru>`.
+PIN produk diverifikasi lewat RPC `admin_verify_pin` (lockout terpusat fix_41) — tidak perlu secret:
+(tidak ada secret PIN; hapus ADMIN_PIN lama bila masih ada dengan `supabase secrets unset ADMIN_PIN`).
 
 ### Setelah `fix_38`
 - Semua pelanggan harus **login ulang** satu kali (token lama `TOK-…` tidak berlaku — ini disengaja).
