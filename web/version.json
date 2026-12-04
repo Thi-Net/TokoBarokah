@@ -1,5 +1,5 @@
 {
-  "appVersion": "2.7.13",
-  "apkUrl": "https://github.com/Thi-Net/TokoBarokah/releases/download/v2.7.13/KelontongPOS-v2.7.13.apk",
-  "notes": "Notifikasi auto-restart walau app di-swipe/HP di-restart"
+  "appVersion": "2.7.14",
+  "apkUrl": "https://github.com/Thi-Net/TokoBarokah/releases/download/v2.7.14/KelontongPOS-v2.7.14.apk",
+  "notes": "PIN admin kini wajib untuk semua transaksi kasir (bukan hanya bon)"
 }

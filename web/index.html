@@ -206,7 +206,7 @@
                                 <button type="button" onclick="coAddCreditor()" class="w-full bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold py-2 rounded-xl text-xs"><i class="fa-solid fa-user-plus mr-1"></i> Tambah Nama Baru</button>
                             </div>
                             <div id="co-pin-field" class="hidden">
-                                <label class="block text-xs font-bold text-slate-500 uppercase mb-1">PIN Admin (wajib utk bon)</label>
+                                <label class="block text-xs font-bold text-slate-500 uppercase mb-1">PIN Admin (wajib)</label>
                                 <input id="co-pin" type="password" inputmode="numeric" class="w-full border rounded-xl px-4 py-2.5 text-sm bg-slate-50">
                             </div>
                             <div>
@@ -533,7 +533,7 @@
         // ==== CEK UPDATE APP (v2.2+): version.json di Vercel ====
         async function checkAppUpdate() {
             try {
-                const cur = '2.7.13';
+                const cur = '2.7.14';
                 const res = await fetch('https://tokobarokahonline.my.id/version.json?t=' + Date.now());
                 const info = await res.json();
                 var ver = info.apkVersion || info.appVersion;
@@ -1426,7 +1426,8 @@
         function coOnMethod() {
             const isBon = document.getElementById('co-method').value === 'bon';
             document.getElementById('co-bon-fields').classList.toggle('hidden', !isBon);
-            document.getElementById('co-pin-field').classList.toggle('hidden', !isBon);
+            // fix_40: PIN admin wajib untuk semua metode — field selalu tampil
+            document.getElementById('co-pin-field').classList.remove('hidden');
         }
 
         function coLoadCreditors() {
@@ -1461,7 +1462,7 @@
             const method = document.getElementById('co-method').value;
             const creditorId = method === 'bon' ? (document.getElementById('co-creditor').value || '') : null;
             if(method === 'bon' && !creditorId) { showToast('Pilih nama yg utang dulu (atau tambah baru)', 'warning'); return; }
-            const pin = method === 'bon' ? (document.getElementById('co-pin').value || '').trim() : null;
+            const pin = (document.getElementById('co-pin').value || '').trim() || localStorage.getItem('kpos_admin_pin') || '';
             if(method === 'bon' && !pin) { showToast('Isi PIN Admin untuk pembayaran bon', 'warning'); return; }
             const coNote = (document.getElementById('co-note').value || '').trim() || null;
             const btn = document.getElementById('btn-co-confirm');
