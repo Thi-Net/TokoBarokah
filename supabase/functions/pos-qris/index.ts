@@ -17,6 +17,13 @@ const ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? 'https://tokobarokahonline.m
 const EXPIRE_MIN = Number(Deno.env.get('WIJAYAPAY_EXPIRE_MINUTES') ?? 60)
 
 const db = createClient(SB_URL, SERVICE_KEY, { auth: { persistSession: false } })
+// Klien atas nama staf: JWT staf dikirim sebagai header global sehingga auth.uid() & RLS aktif
+function userDb(token: string) {
+  return createClient(SB_URL, Deno.env.get('SUPABASE_ANON_KEY')!, {
+    auth: { persistSession: false },
+    global: { headers: { Authorization: "Bearer " + token } },
+  })
+}
 
 function cors(req: Request) {
   const o = req.headers.get('origin') ?? ''
@@ -44,8 +51,14 @@ Deno.serve(async (req) => {
   if (!token) return json(req, { ok: false, message: 'Login staf diperlukan.' }, 401)
   const { data: userData, error: userErr } = await db.auth.getUser(token)
   if (userErr || !userData?.user) return json(req, { ok: false, message: 'Sesi tidak valid. Login ulang.' }, 401)
-  const { data: isStaff, error: staffErr } = await db.rpc('is_staff')
-  if (staffErr || !isStaff) return json(req, { ok: false, message: 'Akses hanya untuk staf.' }, 403)
+  // Cek staf langsung dari tabel staff (auth.uid() tidak ada di konteks service-role)
+  const { data: staffRow, error: staffErr } = await db
+    .from('staff')
+    .select('user_id')
+    .eq('user_id', userData.user.id)
+    .maybeSingle()
+  if (staffErr) { console.error('staff check error', staffErr); return json(req, { ok: false, message: 'Gagal memeriksa staf.' }, 500) }
+  if (!staffRow) return json(req, { ok: false, message: 'Akses hanya untuk staf terdaftar.' }, 403)
 
   // 2) Body
   let body: { pin?: string; items?: unknown; note?: string; amount?: number }
@@ -59,7 +72,7 @@ Deno.serve(async (req) => {
   }
 
   // 3) Buat invoice (validasi stok/harga + PIN, di server)
-  const { data: inv, error: invErr } = await db.rpc('pos_qris_create', {
+  const { data: inv, error: invErr } = await userDb(token).rpc('pos_qris_create', {
     p_pin: pin, p_items: JSON.stringify(items), p_note: note || null,
   })
   if (invErr || !inv?.ok) {
