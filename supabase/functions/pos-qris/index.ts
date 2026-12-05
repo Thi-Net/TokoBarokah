@@ -119,6 +119,9 @@ Deno.serve(async (req) => {
     await db.from('pos_qris_invoices').update({ status: 'cancelled' }).eq('id', ref)
     return json(req, { ok: false, message: 'Gateway menolak pembuatan QRIS. Invoice dibatalkan.' }, 502)
   }
+  // Biaya admin gateway: selisih total_bayar vs nominal (pola sama dengan /shop: amount_due)
+  const dueRaw = Number(pick(d, ['total_bayar', 'total_dibayar', 'total', 'nominal', 'amount']))
+  const amountDue = Number.isFinite(dueRaw) && dueRaw >= total ? Math.round(dueRaw) : total
   const qrString = String(pick(d, ['qris_string', 'qr_string', 'qris', 'qr_content']) ?? '') || null
   const qrImage = String(pick(d, ['qr_image', 'qr_url', 'qris_url', 'qr_code_url', 'qr_image_url']) ?? '') || null
   const payUrl = String(pick(d, ['checkout_url', 'payment_url', 'pay_url', 'url', 'link']) ?? '') || null
@@ -128,5 +131,5 @@ Deno.serve(async (req) => {
     return json(req, { ok: false, message: 'Gateway tidak mengembalikan QR. Invoice dibatalkan.' }, 502)
   }
   await db.from('pos_qris_invoices').update({ qr_string: qrString, qr_image: qrImage, pay_url: payUrl }).eq('id', ref)
-  return json(req, { ok: true, ref, total, qrString, qrImage, payUrl })
+  return json(req, { ok: true, ref, total, amountDue: Math.round(amountDue), qrString, qrImage, payUrl })
 })
