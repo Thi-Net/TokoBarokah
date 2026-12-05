@@ -3,7 +3,7 @@
 // Body: { pin, items: [{productId, unitName, qty}], note? }
 // Alur: validasi+total via RPC pos_qris_create -> panggil API Wijayapay (ref POS-...) ->
 // simpan qr_string/qr_image/pay_url ke pos_qris_invoices -> kembalikan QR ke kasir.
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient, type Json } from 'https://esm.sh/@supabase/supabase-js@2'
 import { createHash } from 'node:crypto'
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!
@@ -73,7 +73,7 @@ Deno.serve(async (req) => {
 
   // 3) Buat invoice (validasi stok/harga + PIN, di server)
   const { data: inv, error: invErr } = await userDb(token).rpc('pos_qris_create', {
-    p_pin: pin, p_items: JSON.stringify(items), p_note: note || null,
+    p_pin: pin, p_items: items as unknown as Json, p_note: note || null,
   })
   if (invErr || !inv?.ok) {
     return json(req, { ok: false, message: (inv as { message?: string })?.message ?? invErr?.message ?? 'Gagal membuat invoice.' }, 400)
