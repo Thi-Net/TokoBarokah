@@ -1592,8 +1592,8 @@ const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'
                 + '<p style="margin-bottom:8px">Total: <b style="color:#2563eb;font-size:20px">Rp ' + Number(inv.total).toLocaleString('id-ID') + '</b></p>'
                 + (Number(inv.amountDue) > Number(inv.total)
                    ? '<p style="font-size:12px;color:#64748b;margin-bottom:6px">Biaya admin QRIS: Rp ' + (Number(inv.amountDue) - Number(inv.total)).toLocaleString('id-ID') + ' &nbsp;•&nbsp; Total bayar: <b>Rp ' + Number(inv.amountDue).toLocaleString('id-ID') + '</b></p>' : '')
-                + (inv.qrImage ? '<img src="' + escHtml(inv.qrImage) + '" alt="QRIS" style="width:240px;height:240px;object-fit:contain;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:8px">'
-                   : inv.qrString ? '<div id="pos-qris-canvas" style="display:inline-block;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px"></div>'
+                + (inv.qrImage ? '<img src="' + escHtml(inv.qrImage) + '" alt="QRIS" style="width:240px;height:240px;object-fit:contain;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:10px;display:block;margin:0 auto">'
+                   : inv.qrString ? '<div id="pos-qris-canvas" style="display:inline-block;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px;line-height:0"></div>'
                    : '<p>QR tidak tersedia</p>')
                 + '<p style="font-size:12px;color:#64748b;margin-top:10px">Minta pelanggan scan. Status dicek otomatis.</p>'
                 + '<p id="pos-qris-status" style="font-weight:700;margin-top:6px">⏳ Menunggu pembayaran…</p>'
@@ -1610,7 +1610,9 @@ const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'
             m.querySelector('#pos-qris-body').innerHTML = html;
             m.classList.remove('hidden'); m.classList.add('flex');
             if(!inv.qrImage && inv.qrString && window.QRCode) {
-                new QRCode(document.getElementById('pos-qris-canvas'), { text: inv.qrString, width: 220, height: 220 });
+                var c = document.getElementById('pos-qris-canvas');
+                c.innerHTML = '';
+                new QRCode(c, { text: inv.qrString, width: 224, height: 224, correctLevel: QRCode.CorrectLevel.M });
             }
         }
         function pollPosQris(ref) {
