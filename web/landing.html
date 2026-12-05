@@ -495,6 +495,38 @@ function toggleClPass() {
 }
 document.getElementById('cl-pass').addEventListener('keydown', function(e){ if (e.key === 'Enter') customerLogin(); });
 </script>
+<!-- ==== POPUP PROMO ThiNet ==== -->
+<div id="promo-modal" class="fixed inset-0 z-[60] hidden items-center justify-center p-4" style="background:rgba(2,6,23,.72)">
+  <div class="relative w-full max-w-sm rounded-3xl overflow-hidden rise" style="background:#0F172A;border:1px solid rgba(16,185,129,.35);box-shadow:0 24px 60px rgba(0,0,0,.55)">
+    <button id="promo-close-x" aria-label="Tutup" class="absolute top-3 right-3 w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-white" style="background:rgba(15,23,42,.8)">✕</button>
+    <div class="px-7 pt-8 pb-7 text-center">
+      <div class="mx-auto w-14 h-14 rounded-2xl flex items-center justify-center text-2xl mb-4" style="background:rgba(16,185,129,.15)">🚀</div>
+      <h3 class="text-white font-extrabold text-xl leading-snug">Butuh Jasa IT untuk<br>Usaha / Proyek Anda?</h3>
+      <p class="text-slate-400 text-sm mt-3 leading-relaxed">Dibuat oleh <b class="text-emerald-400">ThiNet</b> — pembuatan website, aplikasi, dan solusi digital. Kunjungi kami di:</p>
+      <a id="promo-link" href="https://thinet.my.id" target="_blank" rel="noopener" class="mt-5 block w-full font-bold text-white py-3 rounded-xl" style="background:linear-gradient(135deg,#10B981,#059669)">🌐 thinet.my.id</a>
+      <button id="promo-close" class="mt-2 w-full py-2.5 rounded-xl text-sm font-bold text-slate-400 hover:text-white" style="background:transparent">Nanti saja</button>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  var m = document.getElementById('promo-modal');
+  if (!m) return;
+  function open() {
+    m.classList.remove('hidden'); m.classList.add('flex');
+  }
+  function close() {
+    m.classList.add('hidden'); m.classList.remove('flex');
+    try { sessionStorage.setItem('promo_thinet_dismissed', '1'); } catch (e) {}
+  }
+  document.getElementById('promo-close-x').addEventListener('click', close);
+  document.getElementById('promo-close').addEventListener('click', close);
+  m.addEventListener('click', function (e) { if (e.target === m) close(); });
+  var dismissed = false;
+  try { dismissed = sessionStorage.getItem('promo_thinet_dismissed') === '1'; } catch (e) {}
+  if (!dismissed) setTimeout(open, 2500);
+})();
+</script>
 <script src="/cs-chat.js"></script>
 <script>
   // Tombol unduh selalu mengarah ke release terbaru (fallback: href statis)
