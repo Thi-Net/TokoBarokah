@@ -498,30 +498,11 @@ document.getElementById('cl-pass').addEventListener('keydown', function(e){ if (
 <!-- ==== POPUP PROMO ThiNet ==== -->
 <div id="promo-modal" class="fixed inset-0 z-[60] hidden items-center justify-center p-4" style="background:rgba(2,6,23,.72)">
   <div class="relative w-full max-w-sm rounded-3xl overflow-hidden rise" style="background:#0F172A;border:1px solid rgba(16,185,129,.35);box-shadow:0 24px 60px rgba(0,0,0,.55)">
-    <button id="promo-close-x" aria-label="Tutup" class="absolute top-3 right-3 w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-white z-10" style="background:rgba(15,23,42,.8)">✕</button>
-    <div class="px-6 pt-7 pb-6 text-center">
-      <div class="mx-auto w-14 h-14 rounded-2xl flex items-center justify-center text-2xl mb-3" style="background:rgba(16,185,129,.15)">📶</div>
-      <h3 class="text-white font-extrabold text-xl leading-snug">Internet Rumah &amp; Usaha<br>Dari ThiNet</h3>
-      <p class="text-slate-400 text-sm mt-2">Full fiber optic • stabil • tagihan QRIS otomatis</p>
-      <div class="mt-4 space-y-2 text-left">
-        <div class="flex justify-between items-center rounded-xl px-3 py-2" style="background:rgba(30,41,59,.7)">
-          <span class="text-slate-200 text-sm font-bold">Hemat 50 Mbps</span>
-          <span class="text-emerald-400 font-extrabold text-sm">120rb/bln</span>
-        </div>
-        <div class="flex justify-between items-center rounded-xl px-3 py-2 relative" style="background:rgba(16,185,129,.12)">
-          <span class="absolute -top-2 left-3 text-[10px] font-bold text-white px-2 py-0.5 rounded-full" style="background:#10B981">PALING LARIS</span>
-          <span class="text-slate-200 text-sm font-bold">Ngebut 100 Mbps</span>
-          <span class="text-emerald-400 font-extrabold text-sm">200rb/bln</span>
-        </div>
-        <div class="flex justify-between items-center rounded-xl px-3 py-2" style="background:rgba(30,41,59,.7)">
-          <span class="text-slate-200 text-sm font-bold">Sultan 200 Mbps</span>
-          <span class="text-emerald-400 font-extrabold text-sm">300rb/bln</span>
-        </div>
-      </div>
-      <p class="text-slate-400 text-xs mt-3">✓ Tanpa FUP aneh &nbsp;✓ Teknisi lokal &nbsp;✓ Bayar QRIS/VA</p>
-      <a id="promo-link" href="https://thinet.my.id" target="_blank" rel="noopener" class="mt-4 block w-full font-bold text-white py-3 rounded-xl" style="background:linear-gradient(135deg,#10B981,#059669)">Lihat Paket Lengkap → thinet.my.id</a>
-      <button id="promo-close" class="mt-2 w-full py-2 rounded-xl text-sm font-bold text-slate-400 hover:text-white" style="background:transparent">Nanti saja</button>
-    </div>
+    <button id="promo-close-x" aria-label="Tutup" class="absolute top-2 right-2 w-8 h-8 rounded-full flex items-center justify-center text-white z-10" style="background:rgba(2,6,23,.65)">✕</button>
+    <a href="https://thinet.my.id" target="_blank" rel="noopener">
+      <img src="/img/promo-thinet.jpg" alt="Promo ThiNet — Internet Rp100.000/bulan" class="w-full h-auto block">
+    </a>
+    <button id="promo-close" class="w-full py-2.5 text-sm font-bold text-slate-400 hover:text-white" style="background:#0F172A">Tutup</button>
   </div>
 </div>
 <script>
