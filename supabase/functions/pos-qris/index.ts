@@ -37,6 +37,12 @@ function cors(req: Request) {
 const json = (req: Request, body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors(req), 'Content-Type': 'application/json' } })
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const pick = (d: any, keys: string[]) => {
+  for (const k of keys) if (d && d[k] !== undefined && d[k] !== null && d[k] !== '') return d[k]
+  return undefined
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors(req) })
   if (req.method !== 'POST') return json(req, { ok: false, message: 'Method not allowed' }, 405)
@@ -79,32 +85,26 @@ Deno.serve(async (req) => {
     return json(req, { ok: false, message: (inv as { message?: string })?.message ?? invErr?.message ?? 'Gagal membuat invoice.' }, 400)
   }
 
-  // 4) Panggil gateway Wijayapay
+  // 4) Panggil gateway Wijayapay — endpoint & format sama dengan wijayapay-create (terbukti jalan)
   const ref: string = inv.ref
   const total: number = amountOverride > 0 && amountOverride >= Number(inv.total) ? amountOverride : Number(inv.total)
   const sig = createHash('md5').update(MERCHANT + API_KEY + ref).digest('hex')
-  const payload = {
-    code_merchant: MERCHANT,
-    api_key: API_KEY,
-    ref_id: ref,
-    amount: total,
-    expired: new Date(Date.now() + EXPIRE_MIN * 60000)
-      .toLocaleString('sv-SE', { timeZone: 'Asia/Jakarta' }).replace('T', ' '),
-    callback_url: CALLBACK,
-    payment_method: 'QRIS',
-    description: 'Pembayaran kasir Toko Barokah' + (note ? ` (${note})` : ''),
-  }
-  let gj: { status?: boolean | string; qr_string?: string; qr_image?: string; qr_url?: string; pay_url?: string; data?: Record<string, unknown>; message?: string }
+  const form = new URLSearchParams({
+    code_merchant: MERCHANT, api_key: API_KEY, ref_id: ref,
+    code_payment: 'QRIS', nominal: String(total), callback_url: CALLBACK,
+  })
+  let gj: { status?: boolean | string; success?: boolean; data?: Record<string, unknown>; message?: string }
   try {
-    const res = await fetch(`${BASE}/create-transaction`, {
+    const res = await fetch(`${BASE}/transaction/create`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Signature': sig, 'Accept': 'application/json' },
-      body: JSON.stringify(payload),
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'application/json', 'X-Signature': sig },
+      body: form,
       signal: AbortSignal.timeout(15000),
     })
-    gj = await res.json().catch(() => null)
-    if (!res.ok) {
-      console.error('gateway HTTP', res.status, gj)
+    const text = await res.text()
+    try { gj = JSON.parse(text) } catch { gj = null as unknown as typeof gj }
+    if (!res.ok || !gj) {
+      console.error('pos-qris gateway gagal', res.status, text.slice(0, 500))
       await db.from('pos_qris_invoices').update({ status: 'cancelled' }).eq('id', ref)
       return json(req, { ok: false, message: 'Gateway menolak (HTTP ' + res.status + '). Invoice dibatalkan.' }, 502)
     }
@@ -114,9 +114,14 @@ Deno.serve(async (req) => {
     return json(req, { ok: false, message: 'Gagal menghubungi gateway. Invoice dibatalkan.' }, 502)
   }
   const d = (gj?.data ?? gj) as Record<string, unknown>
-  const qrString = String(d?.qr_string ?? d?.qris_string ?? d?.qr_content ?? '') || null
-  const qrImage = String(d?.qr_image ?? d?.qr_image_url ?? d?.qr_url ?? '') || null
-  const payUrl = String(d?.pay_url ?? d?.payment_url ?? '') || null
+  if (gj?.status === false || (gj as { success?: boolean })?.success === false) {
+    console.error('wijayapay menolak', JSON.stringify(gj).slice(0, 500))
+    await db.from('pos_qris_invoices').update({ status: 'cancelled' }).eq('id', ref)
+    return json(req, { ok: false, message: 'Gateway menolak pembuatan QRIS. Invoice dibatalkan.' }, 502)
+  }
+  const qrString = String(pick(d, ['qris_string', 'qr_string', 'qris', 'qr_content']) ?? '') || null
+  const qrImage = String(pick(d, ['qr_image', 'qr_url', 'qris_url', 'qr_code_url', 'qr_image_url']) ?? '') || null
+  const payUrl = String(pick(d, ['checkout_url', 'payment_url', 'pay_url', 'url', 'link']) ?? '') || null
   if (!qrString && !qrImage && !payUrl) {
     console.error('gateway tidak memberi QR', gj)
     await db.from('pos_qris_invoices').update({ status: 'cancelled' }).eq('id', ref)
