@@ -1147,6 +1147,13 @@ const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'
                   ? '<span class="font-bold text-cyan-700">🛵 DIKIRIM</span> ' + escHtml(o.delivery_slot || '') + ' · ' + escHtml(o.delivery_date || '') + ' — ' + escHtml(o.address || '') + (o.location_lat ? ' <a class="text-blue-600 underline" target="_blank" href="https://maps.google.com/?q=' + o.location_lat + ',' + o.location_lng + '">📍 lokasi</a>' : '')
                   : '<span class="font-bold text-emerald-700">🏪 AMBIL DI TOKO</span>';
                 const prods = (lastCatalogCache || []);
+                const payRow = (data.payments || []).find(p => p.order_id === o.id);
+                const payMethod = (o.payment_method || (payRow && payRow.method) || '').toUpperCase();
+                const payStatus = payRow ? payRow.status : '';
+                const payLabel = payMethod
+                  ? payMethod.toUpperCase() + (payRow && payRow.status === 'paid' ? ' ✓Lunas' : payRow && payRow.status === 'initiated' ? ' (menunggu bayar)' : '')
+                  : (o.status === 'pending' ? 'BELUM DIBAYAR' : '');
+                const waNum = String(cust.phone || '').replace(/[^0-9]/g, '').replace(/^0/, '62');
                 const detail = oi.map(i => {
                   const prod = prods.find(p => p.id === i.product_id);
                   return '<tr class="border-t border-slate-100"><td class="py-1.5 pr-2">' + escHtml(prod ? prod.name : i.product_id) + '</td><td class="py-1.5 pr-2 text-slate-500">' + (i.unit_name || '-') + '</td><td class="py-1.5 pr-2 text-right">' + i.qty + '</td><td class="py-1.5 text-right">' + Number(i.price_snapshot).toLocaleString('id-ID') + '</td><td class="py-1.5 text-right font-bold">' + Number(i.subtotal).toLocaleString('id-ID') + '</td></tr>';
@@ -1156,7 +1163,7 @@ const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'
                         <b class="text-sm">${o.id}</b>
                         <span class="text-xs font-bold px-2 py-1 rounded bg-slate-100">${stLabel}</span>
                     </div>
-                    <p class="text-xs text-slate-500 mt-1">Pelanggan: ${escHtml(cust.name || o.customer_id)} (${escHtml(cust.phone || '-')}) • ${new Date(o.created_at).toLocaleString('id-ID')}</p>
+                    <p class="text-xs text-slate-500 mt-1">Pelanggan: ${escHtml(cust.name || o.customer_id)} ${waNum ? '(<a class="text-green-600 underline font-bold" target="_blank" rel="noopener" href="https://wa.me/' + waNum + '?text=' + encodeURIComponent('Halo ' + (cust.name || '') + ', kami dari Toko Barokah. Terkait pesanan ' + o.id + ' (Rp ' + Number(o.total).toLocaleString('id-ID') + '). ') + '">📱 ' + escHtml(cust.phone || 'WA') + '</a>)' : '(-)'} • ${new Date(o.created_at).toLocaleString('id-ID')}</p>
                     <p class="text-xs mt-1">${ful}</p>
                     <div class="flex justify-between items-center mt-2 flex-wrap gap-2">
                         <b class="text-emerald-700">Rp ${Number(o.total).toLocaleString('id-ID')}</b>
@@ -1172,7 +1179,7 @@ const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'
                             <tbody>${detail}</tbody>
                         </table>
                         ${o.note ? '<p class="text-xs text-slate-500 mt-2"><b>Catatan:</b> ' + escHtml(o.note) + '</p>' : ''}
-                        ${o.payment_method ? '<p class="text-xs text-slate-500 mt-1"><b>Metode bayar:</b> ' + o.payment_method.toUpperCase() + '</p>' : ''}
+                        ${(function(){ const pr = (data.payments || []).find(p => p.order_id === o.id); const pm = (o.payment_method || (pr && pr.method) || '').toUpperCase(); if(!pm) return ''; const pst = pr && pr.status ? ' (' + pr.status + ')' : ''; return '<p class="text-xs text-slate-500 mt-1"><b>Metode bayar:</b> ' + pm + pst + '</p>'; })()}
                     </div>
                 </div>`;
             }).join('');
